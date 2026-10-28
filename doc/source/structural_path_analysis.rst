@@ -91,8 +91,7 @@ One call analyses one indicator. Use a complete tuple for a MultiIndex indicator
 including its compartment. To analyse a characterized indicator, pass the name
 of the characterized extension and its row label in the same way.
 
-The standalone function accepts a selected intensity row, including NumPy
-inputs for small independent models:
+The standalone function accepts a selected intensity row and a labeled ``A``:
 
 .. code-block:: python
 
@@ -104,8 +103,9 @@ inputs for small independent models:
     )
 
 Pandas industry labels are aligned even when their order differs. Missing,
-extra, and duplicate industry labels raise an error. NumPy inputs are matched
-by position. The standalone function preserves the indicator label when supplied
+extra, and duplicate industry labels raise an error. ``A`` must be a labeled
+DataFrame (a NumPy ``A`` raises ``NotImplementedError``); NumPy ``S`` and ``Y``
+are matched to the order of ``A.index``. The standalone function preserves the indicator label when supplied
 by pandas; units are provided by the ``IOSystem`` interface.
 
 Interpreting coverage and residuals

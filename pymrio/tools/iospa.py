@@ -83,15 +83,14 @@ def _numeric(value, name):
 
 def _prepare_inputs(A, S, Y):
     """Align labeled matrices and normalize one indicator and demand bundles."""
-    labeled = isinstance(A, pd.DataFrame)
-    if labeled:
-        A = _align_axis(A, A.index, axis=1)
-        industries = A.index
+    if not isinstance(A, pd.DataFrame):
+        # Unlabeled A would silently match labeled S or Y by position.
+        raise NotImplementedError("A must be a pandas DataFrame with industry labels")
+    A = _align_axis(A, A.index, axis=1)
+    industries = A.index
     values = _numeric(A, "A")
     if values.ndim != 2 or values.shape[0] != values.shape[1] or not values.shape[0]:
         raise ValueError("A must be a nonempty square matrix")
-    if not labeled:
-        industries = pd.RangeIndex(values.shape[0])
 
     indicator = None
     if isinstance(S, pd.DataFrame):
@@ -101,8 +100,7 @@ def _prepare_inputs(A, S, Y):
         S = S.iloc[0]
     if isinstance(S, pd.Series):
         indicator = S.name
-        if labeled:
-            S = _align_axis(S, industries)
+        S = _align_axis(S, industries)
     intensity = _numeric(S, "S")
     if intensity.ndim == 2 and intensity.shape[0] == 1:
         intensity = intensity[0]
@@ -112,8 +110,7 @@ def _prepare_inputs(A, S, Y):
     if isinstance(Y, pd.Series):
         Y = Y.to_frame(name=Y.name if Y.name is not None else "final_demand")
     if isinstance(Y, pd.DataFrame):
-        if labeled:
-            Y = _align_axis(Y, industries)
+        Y = _align_axis(Y, industries)
         consumers = Y.columns
         if not consumers.is_unique:
             raise ValueError("Final-demand column labels must be unique")
@@ -213,11 +210,11 @@ def calc_spa(A, S, Y, *, max_depth=3, cutoff=0.0, top_n=100, max_nodes=1_000_000
 
     Parameters
     ----------
-    A : pandas.DataFrame or numpy.ndarray
-        Square technical coefficients: rows supply inputs to columns. Pandas
-        industry labels must be unique and agree on both axes. Matching labels
-        may be reordered; other labeled inputs are aligned to ``A.index``.
-        NumPy inputs use positional order.
+    A : pandas.DataFrame
+        Square technical coefficients: rows supply inputs to columns. Industry
+        labels must be unique and agree on both axes. Matching labels may be
+        reordered; labeled ``S`` and ``Y`` are aligned to ``A.index``, while
+        NumPy ``S`` and ``Y`` are taken in the order of ``A.index``.
     S : pandas.Series, pandas.DataFrame or numpy.ndarray
         One indicator's direct production intensity, length n or shape (1, n).
         Select a single extension row; do not pass total multipliers.
@@ -256,6 +253,8 @@ def calc_spa(A, S, Y, *, max_depth=3, cutoff=0.0, top_n=100, max_nodes=1_000_000
     ValueError
         For invalid limits, shapes, labels, nonfinite or complex inputs, or
         nonfinite calculated values.
+    NotImplementedError
+        If ``A`` is not a pandas DataFrame.
     numpy.linalg.LinAlgError
         If ``I - A`` is singular.
     RuntimeError
@@ -265,7 +264,7 @@ def calc_spa(A, S, Y, *, max_depth=3, cutoff=0.0, top_n=100, max_nodes=1_000_000
     -----
     Direct final-demand extension flows (``Extension.F_Y``) are excluded.
     They are household/consumer impacts, not production supply-chain paths.
-    The implementation requires dense arrays or DataFrames, as used by pymrio;
+    The implementation requires a dense DataFrame ``A``, as used by pymrio;
     it does not accept scipy sparse matrices. Exact totals require a dense
     linear solve, and tier/bound calculations scale with ``max_depth``.
 

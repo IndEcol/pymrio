@@ -19,6 +19,11 @@ def small_system():
     return A, S, Y
 
 
+def _spa(A, S, Y, **kwargs):
+    """Run SPA with positional industry labels on unlabeled coefficients."""
+    return pymrio.calc_spa(pd.DataFrame(np.asarray(A)), S, Y, **kwargs)
+
+
 def _exhaustive_paths(A, S, Y, depth, cutoff=0.0):
     """Enumerate every industry sequence without using traversal or pruning."""
     expected = {}
@@ -42,7 +47,7 @@ def _path_dict(result):
 def test_paths_equal_independent_exhaustive_enumeration(small_system, depth, cutoff):
     """Safe pruning keeps exactly every nonzero path meeting the cutoff."""
     A, S, Y = small_system
-    result = pymrio.calc_spa(A, S, Y, max_depth=depth, cutoff=cutoff, top_n=None)
+    result = _spa(A, S, Y, max_depth=depth, cutoff=cutoff, top_n=None)
     expected = _exhaustive_paths(A, S, Y, depth, cutoff)
     assert _path_dict(result) == pytest.approx(expected)
     expected_tiers = [S @ np.linalg.matrix_power(A, k) @ Y for k in range(depth + 1)]
@@ -50,9 +55,13 @@ def test_paths_equal_independent_exhaustive_enumeration(small_system, depth, cut
     total = S @ np.linalg.solve(np.eye(len(A)) - A, Y)
     np.testing.assert_allclose(result.totals.total, total)
     np.testing.assert_allclose(result.totals.within_depth, np.sum(expected_tiers, axis=0))
-    np.testing.assert_allclose(result.totals.reported + result.totals.residual, total)
-    np.testing.assert_allclose(result.totals.depth_residual + result.totals.omitted, result.totals.residual)
-    np.testing.assert_allclose(result.totals.coverage, result.totals.reported / total)
+    reported = [sum(v for (c, _), v in expected.items() if c == consumer) for consumer in range(Y.shape[1])]
+    np.testing.assert_allclose(result.totals.reported, reported, atol=1e-14)
+    np.testing.assert_allclose(result.totals.residual, total - reported)
+    np.testing.assert_allclose(result.totals.coverage, reported / total)
+    if cutoff == 0:
+        # Without pruning every signed path is reported, so tiers are exhausted.
+        np.testing.assert_allclose(result.totals.omitted, 0, atol=1e-14)
     for row in result.paths.itertuples():
         assert row.share_of_total == pytest.approx(row.contribution / total[row.final_demand])
 
@@ -61,16 +70,20 @@ def test_paths_equal_independent_exhaustive_enumeration(small_system, depth, cut
 def test_top_n_matches_global_exhaustive_ranking(small_system, top_n):
     """Ranking caps memory while preserving largest impacts across consumers."""
     A, S, Y = small_system
-    expected = sorted((abs(v) for v in _exhaustive_paths(A, S, Y, 4).values()), reverse=True)[:top_n]
-    result = pymrio.calc_spa(A, S, Y, max_depth=4, top_n=top_n)
+    exhaustive = _exhaustive_paths(A, S, Y, 4)
+    expected = sorted((abs(v) for v in exhaustive.values()), reverse=True)[:top_n]
+    result = _spa(A, S, Y, max_depth=4, top_n=top_n)
     np.testing.assert_allclose(result.paths.contribution.abs(), expected)
+    # Magnitudes alone would accept a wrong path, sign, or consumer.
+    for key, contribution in _path_dict(result).items():
+        assert contribution == pytest.approx(exhaustive[key])
     assert len(result.paths) <= top_n
 
 
 def test_zero_direct_intensity_and_large_upstream_coefficient():
     """A zero-impact customer cannot hide a larger upstream supplier path."""
     A = np.array([[0.0, 0.0], [4.0, 0.0]])
-    result = pymrio.calc_spa(A, [0.0, 3.0], [1.0, 0.0], cutoff=1.0, top_n=1)
+    result = _spa(A, [0.0, 3.0], [1.0, 0.0], cutoff=1.0, top_n=1)
     assert _path_dict(result) == {(0, (0, 1)): 12.0}
     assert result.paths.iloc[0].depth == 1
     assert result.totals.iloc[0].residual == 0
@@ -79,11 +92,27 @@ def test_zero_direct_intensity_and_large_upstream_coefficient():
 def test_signed_cancellation_does_not_prune_large_paths():
     """Zero net totals still contain significant positive and negative paths."""
     A = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
-    result = pymrio.calc_spa(A, [0.0, 2.0, -2.0], [1.0, 0.0, 0.0], cutoff=1.0)
+    result = _spa(A, [0.0, 2.0, -2.0], [1.0, 0.0, 0.0], cutoff=1.0)
     assert sorted(result.paths.contribution) == [-2.0, 2.0]
     assert result.totals.iloc[0].total == 0
     assert np.isnan(result.totals.iloc[0].coverage)
     assert result.paths.share_of_total.isna().all()
+
+
+def test_signed_coefficients_cannot_cancel_in_pruning_bound():
+    """Opposite supplier coefficients must not make a branch look negligible."""
+    A = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [-1.0, 0.0, 0.0]])
+    result = _spa(A, [0.0, 5.0, 5.0], [1.0, 0.0, 0.0], max_depth=1, cutoff=1.0)
+    assert _path_dict(result) == {(0, (0, 1)): 5.0, (0, (0, 2)): -5.0}
+
+
+@pytest.mark.parametrize("limit", [{"cutoff": 2.0, "top_n": None}, {"cutoff": 0.0, "top_n": 1}])
+def test_pruning_skips_negligible_branches(small_system, limit):
+    """Cutoff and top-N bounds reduce traversal, not only the reported rows."""
+    A, S, Y = small_system
+    full = _spa(A, S, Y, max_depth=6, top_n=None)
+    pruned = _spa(A, S, Y, max_depth=6, **limit)
+    assert pruned.visited_nodes < full.visited_nodes / 2
 
 
 def test_signed_matrix_needs_no_convergent_absolute_inverse():
@@ -91,14 +120,14 @@ def test_signed_matrix_needs_no_convergent_absolute_inverse():
     A = np.array([[0.8, 0.8], [-0.8, -0.8]])
     S = np.array([1.0, -2.0])
     Y = np.array([[1.0], [2.0]])
-    result = pymrio.calc_spa(A, S, Y, max_depth=5, cutoff=0.05, top_n=None)
+    result = _spa(A, S, Y, max_depth=5, cutoff=0.05, top_n=None)
     assert _path_dict(result) == pytest.approx(_exhaustive_paths(A, S, Y, 5, 0.05))
 
 
 def test_cycles_and_self_supply_follow_geometric_series():
     """Repeated sectors contribute at every tier and leave the expected tail."""
     depth = 10
-    result = pymrio.calc_spa([[0.5]], [2.0], [3.0], max_depth=depth, top_n=None)
+    result = _spa([[0.5]], [2.0], [3.0], max_depth=depth, top_n=None)
     np.testing.assert_allclose(result.tiers.iloc[:, 0], 6 * 0.5 ** np.arange(depth + 1))
     assert max(len(path) for path in result.paths.path) == depth + 1
     assert result.totals.iloc[0].total == 12
@@ -107,9 +136,24 @@ def test_cycles_and_self_supply_follow_geometric_series():
 
 def test_iterative_traversal_is_not_limited_by_python_recursion():
     """A deep one-industry chain completes without recursive calls."""
-    result = pymrio.calc_spa([[0.999]], [1.0], [1.0], max_depth=1100, top_n=None, max_nodes=1101)
+    result = _spa([[0.999]], [1.0], [1.0], max_depth=1100, top_n=None, max_nodes=1101)
     assert len(result.paths) == 1101
     assert result.visited_nodes == 1101
+
+
+def test_overflowing_bounds_do_not_discard_finite_paths():
+    """Infinite or NaN pruning bounds keep a branch instead of dropping it."""
+    A = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+    with np.errstate(over="ignore", invalid="ignore"):
+        result = _spa(A, [0.0, 1e308, -1e308], [1.0, 0.0, 0.0], max_depth=2, cutoff=1.0)
+    assert _path_dict(result) == {(0, (0, 1)): 1e308, (0, (0, 2)): -1e308}
+
+
+def test_ties_follow_depth_first_branch_order():
+    """Equal impacts keep a branch's upstream walks before its next sibling."""
+    A = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]])
+    result = _spa(A, np.ones(3), [1.0, 0.0, 0.0], max_depth=2, top_n=None)
+    assert result.paths.path.tolist() == [(0,), (0, 1), (0, 1, 2), (0, 2)]
 
 
 def test_cutoff_boundary_is_inclusive_and_ties_are_stable():
@@ -133,7 +177,7 @@ def test_empty_paths_keep_complete_accounting(small_system, zero):
         Y = np.zeros_like(Y)
     else:
         cutoff = 1e20
-    result = pymrio.calc_spa(A, S, Y, cutoff=cutoff)
+    result = _spa(A, S, Y, cutoff=cutoff)
     assert result.paths.empty
     assert result.paths.depth.dtype == np.dtype("int64")
     assert result.paths.contribution.dtype == np.dtype("float64")
@@ -175,7 +219,7 @@ def test_series_demand_preserves_name_and_matches_explicit_aggregation(small_sys
     """An aggregated demand vector is one bundle with its supplied label."""
     A, S, Y = small_system
     demand = pd.Series(Y.sum(axis=1), name=name)
-    result = pymrio.calc_spa(A, S[None, :], demand, max_depth=2, top_n=None)
+    result = _spa(A, S[None, :], demand, max_depth=2, top_n=None)
     np.testing.assert_allclose(result.totals.total, S @ np.linalg.solve(np.eye(3) - A, Y.sum(axis=1)))
     assert result.paths.final_demand.iloc[0] == ("final_demand" if name is None else name)
 
@@ -248,7 +292,7 @@ def test_invalid_pandas_labels_are_rejected(small_system, operand, problem):
 def test_invalid_limits_raise_clear_errors(small_system, parameter, bad):
     """Limits reject truncating conversions, booleans, and nonfinite cutoffs."""
     with pytest.raises(ValueError, match=parameter):
-        pymrio.calc_spa(*small_system, **{parameter: bad})
+        _spa(*small_system, **{parameter: bad})
 
 
 @pytest.mark.parametrize(
@@ -269,8 +313,8 @@ def test_invalid_shapes_are_rejected(small_system, operand, bad):
     """Input dimensions must describe one intensity and complete demand rows."""
     values = list(small_system)
     values[operand] = bad
-    with pytest.raises(ValueError, match="A|S|Y"):
-        pymrio.calc_spa(*values)
+    with pytest.raises(ValueError, match="A|S|Y|Labels"):
+        _spa(*values)
 
 
 @pytest.mark.parametrize("operand", [0, 1, 2])
@@ -282,19 +326,39 @@ def test_invalid_numeric_inputs_are_rejected(small_system, operand, bad):
     values[operand] = values[operand].astype(dtype)
     values[operand].flat[0] = bad
     with pytest.raises(ValueError, match="finite real"):
-        pymrio.calc_spa(*values)
+        _spa(*values)
+
+
+@pytest.mark.parametrize("A", [np.eye(3) * 0.1, [[0.1, 0.0, 0.0], [0.0, 0.1, 0.0], [0.0, 0.0, 0.1]]])
+def test_unlabeled_coefficients_are_not_implemented(small_system, A):
+    """Without labels on A, labeled S or Y could silently match by position."""
+    _, S, Y = small_system
+    S = pd.Series(S, index=list("abc"))
+    with pytest.raises(NotImplementedError, match="DataFrame"):
+        pymrio.calc_spa(A, S, Y)
+
+
+def test_numpy_intensity_and_demand_follow_coefficient_order(small_system):
+    """Unlabeled S and Y are taken in the order of the labeled A."""
+    A, S, Y = small_system
+    labels = list("abc")
+    A = pd.DataFrame(A, index=labels, columns=labels)
+    labeled = pymrio.calc_spa(A, pd.Series(S, index=labels), pd.DataFrame(Y, index=labels), top_n=None)
+    positional = pymrio.calc_spa(A, S, Y, top_n=None)
+    pdt.assert_frame_equal(positional.paths, labeled.paths)
+    pdt.assert_frame_equal(positional.totals, labeled.totals, check_names=False)
 
 
 def test_work_limit_raises_instead_of_returning_partial_ranking(small_system):
     """Large path trees require an explicit increase of the work limit."""
     with pytest.raises(RuntimeError, match="exceeded max_nodes"):
-        pymrio.calc_spa(*small_system, max_nodes=1)
+        _spa(*small_system, max_nodes=1)
 
 
 def test_singular_leontief_system_is_rejected():
     """A singular system has no full footprint for residual accounting."""
     with pytest.raises(np.linalg.LinAlgError):
-        pymrio.calc_spa([[1.0]], [1.0], [1.0])
+        _spa([[1.0]], [1.0], [1.0])
 
 
 @pytest.mark.parametrize("case", ["footprint", "path contribution", "path weight"])
@@ -313,12 +377,12 @@ def test_nonfinite_calculations_fail_explicitly(case):
         A, S, Y = [[0.0, 0.0], [1e308, 0.0]], [0.0, 1e-308], [2.0, 0.0]
         message = "path calculation"
     with np.errstate(over="ignore", invalid="ignore"), pytest.raises(ValueError, match=message):
-        pymrio.calc_spa(A, S, Y, max_depth=1)
+        _spa(A, S, Y, max_depth=1)
 
 
 def test_numpy_integer_options_are_supported():
     """Integer scalar types follow the same validation as Python integers."""
-    result = pymrio.calc_spa([[0.0]], [1.0], [2.0], max_depth=np.int64(0), top_n=np.int64(1))
+    result = _spa([[0.0]], [1.0], [2.0], max_depth=np.int64(0), top_n=np.int64(1))
     assert result.paths.iloc[0].contribution == 2
 
 
@@ -326,7 +390,7 @@ def test_ranked_signed_sums_cannot_return_infinite_accounting():
     """Sorting finite signed paths must not silently overflow their subtotal."""
     demand = [1e308, -9e307, 1e308, -9e307]
     with np.errstate(over="ignore", invalid="ignore"), pytest.raises(ValueError, match="accounting overflowed"):
-        pymrio.calc_spa(np.zeros((4, 4)), np.ones(4), demand, max_depth=0)
+        _spa(np.zeros((4, 4)), np.ones(4), demand, max_depth=0)
 
 
 @pytest.fixture(scope="module")
@@ -354,6 +418,21 @@ def test_bundled_mrio_paths_tiers_and_footprints(test_mrio):
         for supplier, customer in zip(row.path[1:], row.path[:-1]):
             expected *= io.A.loc[supplier, customer]
         assert row.contribution == pytest.approx(expected)
+
+
+def test_bundled_mrio_top_n_matches_unpruned_ranking(test_mrio):
+    """Default top-N pruning on real data keeps the largest unpruned paths."""
+    io = test_mrio
+    indicator = ("emission_type1", "air")
+    Y = io.Y.iloc[:, :2]
+    pruned = io.calc_spa("emissions", indicator, Y=Y, max_depth=2)
+    full = io.calc_spa("emissions", indicator, Y=Y, max_depth=2, top_n=None)
+    assert len(pruned.paths) == 100
+    assert pruned.visited_nodes < full.visited_nodes
+    np.testing.assert_allclose(pruned.paths.contribution.abs(), full.paths.contribution.abs().iloc[:100])
+    exhaustive = _path_dict(full)
+    for key, contribution in _path_dict(pruned).items():
+        assert contribution == exhaustive[key]
 
 
 def test_bundled_mrio_separate_consumers_and_explicit_aggregation(test_mrio):
@@ -408,9 +487,13 @@ def test_stressor_requires_one_exact_unique_label(test_mrio):
         test_mrio.calc_spa(ext, "duplicate")
 
 
-def test_extension_without_unit_is_supported(test_mrio):
-    """Unit metadata is optional for numerical analysis."""
+def test_unit_follows_selected_indicator(test_mrio):
+    """Each indicator reports its own unit, and unit metadata is optional."""
     ext = test_mrio.emissions.copy()
+    ext.unit = ext.unit.copy()
+    ext.unit.loc[("emission_type2", "water"), "unit"] = "t"
+    assert test_mrio.calc_spa(ext, ("emission_type2", "water"), max_depth=0).unit == "t"
+    assert test_mrio.calc_spa(ext, ("emission_type1", "air"), max_depth=0).unit == "kg"
     ext.unit = None
     result = test_mrio.calc_spa(ext, ("emission_type1", "air"), max_depth=0)
     assert result.unit is None
