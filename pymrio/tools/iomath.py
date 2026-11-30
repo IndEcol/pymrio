@@ -539,7 +539,96 @@ def recalc_M(S, D_cba, Y):
     return M
 
 
-def calc_accounts(S, L, Y):
+def calc_x_diag(L, Y):
+    """Calculate the industry output needed for each column of the diagonalized Y.
+
+    Equal to ``L @ diagonalize_columns_to_sectors(Y)``.
+
+    Parameters
+    ----------
+    L : pandas.DataFrame
+        Leontief input output table L
+    Y : pandas.DataFrame
+        Final demand: aggregated across categories or just one category, one
+        column per country. Shape: rows as L, Y with just region names
+
+    Returns
+    -------
+    pandas.DataFrame
+        Rows as L, columns (region, sector) of the consuming region and the
+        demanded sector
+    """
+    if isinstance(Y.columns, pd.MultiIndex):
+        raise ValueError("Column index of Y can not be a MultiIndex - aggregate the columns")
+    sectors = Y.index.get_level_values("sector").unique()
+    nr_sectors = len(sectors)
+    if (
+        Y.index.equals(L.columns)
+        and Y.shape[0] % nr_sectors == 0
+        and np.array_equal(Y.index.get_level_values("sector"), np.tile(sectors, Y.shape[0] // nr_sectors))
+    ):
+        # Same as L @ diagonalize_columns_to_sectors(Y), one sector at a time.
+        # Each column of the diagonalized Y is zero outside one sector, so the
+        # dense product would do nr_sectors times the work.
+        L_by_sector = L.to_numpy().reshape(L.shape[0], -1, nr_sectors)
+        Y_by_sector = Y.to_numpy().reshape(-1, nr_sectors, Y.shape[1])
+        return pd.DataFrame(
+            np.einsum("irs,rsc->ics", L_by_sector, Y_by_sector, optimize=True).reshape(L.shape[0], -1),
+            index=L.index,
+            columns=pd.MultiIndex.from_product([Y.columns, sectors], names=[*Y.columns.names, "sector"]),
+        )
+    return L @ ioutil.diagonalize_columns_to_sectors(Y)
+
+
+def _calc_traded(S, x_diag, D_cba):
+    """Return D_imp = S @ x_trade and x_exp, the row sums of x_trade (x_diag without its domestic blocks).
+
+    D_imp is D_cba minus the domestic block products, about 2/nr_regions of the work.
+    Entries where that difference falls below TAU of the domestic magnitude (cancellation,
+    an exact zero) or is not finite are recomputed from the traded part directly.
+    Only for float64; other dtypes take the direct path.
+    """
+    TAU = 1e-2  # the difference adds a relative error of about eps / TAU
+    row_reg = x_diag.index.get_level_values(0)
+    col_reg = x_diag.columns.get_level_values(0)
+    xd = x_diag.to_numpy()
+    cba = D_cba.to_numpy()
+    if isinstance(S, pd.DataFrame) and set(S.columns) == set(x_diag.index):
+        Sn = (S if S.columns.equals(x_diag.index) else S.reindex(columns=x_diag.index)).to_numpy()
+    else:
+        Sn = None
+    if Sn is None or not row_reg.unique().isin(col_reg).all() or not all(a.dtype == np.float64 for a in (Sn, xd, cba)):
+        x_trade = ioutil.set_dom_block(x_diag, value=0)
+        return pd.DataFrame(S @ x_trade), x_trade.sum(axis=1)
+
+    D_imp = cba.copy()
+    x_exp = np.empty(len(xd), dtype=xd.dtype)
+    for reg in row_reg.unique():
+        rows = np.asarray(row_reg == reg)
+        cols = np.flatnonzero(col_reg == reg)
+        x_rows = xd[rows]
+        dom = x_rows[:, cols]
+        x_rows[:, cols] = 0
+        exp = x_rows.sum(axis=1)
+        x_exp[rows] = exp if np.isfinite(exp).all() else np.nansum(x_rows, axis=1)  # pandas sums skip NaN
+        S_reg = Sn[:, rows]
+        D_imp[:, cols] -= S_reg @ dom
+        imp = D_imp[:, cols]
+        # a non-finite domestic entry must not reach D_imp, where it is set to zero
+        bad = (np.abs(imp) < TAU * (np.abs(S_reg) @ np.abs(dom))) | ~np.isfinite(imp)
+        if bad.any():
+            stressors = np.flatnonzero(bad.any(axis=1))
+            redo = cols[bad.any(axis=0)]
+            x_redo = xd[:, redo]
+            x_redo[rows] = 0
+            D_imp[np.ix_(stressors, redo)] = Sn[stressors] @ x_redo
+    return (
+        pd.DataFrame(D_imp, index=D_cba.index, columns=D_cba.columns),
+        pd.Series(x_exp, index=x_diag.index),
+    )
+
+
+def calc_accounts(S, L, Y, x_diag=None):
     """Calculate sector specific cba and pba based accounts, imp and exp accounts.
 
     The total industry output x for the calculation
@@ -554,6 +643,9 @@ def calc_accounts(S, L, Y):
     Y : pandas.DataFrame
         Final demand: aggregated across categories or just one category, one
         column per country. Shape: rows as L, Y with just region names
+    x_diag : pandas.DataFrame, optional
+        calc_x_diag(L, Y), to reuse it across extensions; L and Y are then not
+        used for it. Calculated if None.
 
     Returns
     -------
@@ -569,31 +661,10 @@ def calc_accounts(S, L, Y):
         - D_exp       Factor use per producing sector and country to satisfy
                       final demand in all other countries
     """
-    # diagonalize each sector block per country
-    # this results in a disaggregated y with final demand per country per
-    # sector in one column
-
-    if isinstance(Y.columns, pd.MultiIndex):
-        raise ValueError("Column index of Y can not be a MultiIndex - aggregate the columns")
-    sectors = Y.index.get_level_values("sector").unique()
-    nr_sectors = len(sectors)
-    if (
-        Y.index.equals(L.columns)
-        and Y.shape[0] % nr_sectors == 0
-        and np.array_equal(Y.index.get_level_values("sector"), np.tile(sectors, Y.shape[0] // nr_sectors))
-    ):
-        # Same as L @ diagonalize_columns_to_sectors(Y), one sector at a time.
-        # Each column of the diagonalized Y is zero outside one sector, so the
-        # dense product would do nr_sectors times the work.
-        L_by_sector = L.to_numpy().reshape(L.shape[0], -1, nr_sectors)
-        Y_by_sector = Y.to_numpy().reshape(-1, nr_sectors, Y.shape[1])
-        x_diag = pd.DataFrame(
-            np.einsum("irs,rsc->ics", L_by_sector, Y_by_sector, optimize=True).reshape(L.shape[0], -1),
-            index=L.index,
-            columns=pd.MultiIndex.from_product([Y.columns, sectors], names=[*Y.columns.names, "sector"]),
-        )
-    else:
-        x_diag = L @ ioutil.diagonalize_columns_to_sectors(Y)
+    if x_diag is None:
+        x_diag = calc_x_diag(L, Y)
+    elif not x_diag.index.equals(L.index):
+        raise ValueError("x_diag must be calc_x_diag(L, Y): its index differs from L")
 
     x_tot = x_diag.sum(axis=1)
 
@@ -607,11 +678,8 @@ def calc_accounts(S, L, Y):
     # these "regions", but not PBA accounts.
     D_pba = calc_F(S, x_tot)
 
-    # for the traded accounts set the domestic industry output to zero
-    x_trade = ioutil.set_dom_block(x_diag, value=0)
-    D_imp = pd.DataFrame(S @ x_trade)
-
-    x_exp = x_trade.sum(axis=1)
+    # the traded accounts use x_diag with the domestic industry output set to zero
+    D_imp, x_exp = _calc_traded(S, x_diag, D_cba)
 
     # D_exp = S.dot(np.diagflat(x_exp))
     # faster broadcasted version:
