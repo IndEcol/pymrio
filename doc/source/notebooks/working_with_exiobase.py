@@ -5,7 +5,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.15.0
+#       jupytext_version: 1.19.6
 #   kernelspec:
 #     display_name: Python 3 (ipykernel)
 #     language: python
@@ -69,7 +69,13 @@
 # ### EXIOBASE 3
 
 # %% [markdown]
-# EXIOBASE 3 is available at the [EXIOBASE webpage](http://www.exiobase.eu) at the section (tab) tab "Data Download" - "[EXIOBASE 3 - monetary](http://exiobase.eu/index.php/data-download/exiobase3mon)".
+# EXIOBASE 3 is freely available at the [EXIOBASE 3 Zenodo repository](https://doi.org/10.5281/zenodo.3583070), and pymrio can download it automatically:
+#
+# ```python
+# pymrio.download_exiobase3(storage_folder="/tmp/mrios/exio3", system="pxp", years=[2022])
+# ```
+#
+# This downloads the latest release. Pass ```version="3.9.6"``` (or the DOI of a release with ```doi=...```) to get a specific, reproducible version. See the [automatic download notebook](autodownload.ipynb) for details.
 # The EXIOBASE 3 parser works with both, the compressed zip archives and the extracted database.
 #
 

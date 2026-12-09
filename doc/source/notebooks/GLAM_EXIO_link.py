@@ -68,6 +68,7 @@ pymrio.download_exiobase3(
     storage_folder=EXIOBASE_STORAGE_FOLDER,
     years=[2018],
     system="pxp",
+    version="3.8.2",
     overwrite_existing=False,
 )
 

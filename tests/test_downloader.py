@@ -1,15 +1,24 @@
 """Tests for the downloader, with the network calls replaced by local data."""
 
+import hashlib
 import io
 import os
+import re
 import zipfile
+
+import pytest
 
 import pymrio.tools.iodownloader as iodownloader
 
 
 class _FakeResponse:
-    def __init__(self, content):
+    def __init__(self, content=b"", json=None):
         self.content = content
+        self.status_code = 200
+        self._json = json
+
+    def json(self):
+        return self._json
 
     def iter_content(self, chunk_size):
         for start in range(0, len(self.content), chunk_size):
@@ -58,3 +67,122 @@ def test_download_oecd_v2023_subfolder(tmp_path, monkeypatch):
     iodownloader.download_oecd(tmp_path, years="1995-2000")
     assert set(os.listdir(tmp_path)) == {"ICIO2023_data", "download_log.json"}
     assert len(os.listdir(tmp_path / "ICIO2023_data")) == 6
+
+
+def _zenodo_record(recid, version, files):
+    """Return a Zenodo API record of an EXIOBASE 3 release with md5 checksums."""
+    return {
+        "id": recid,
+        "doi": f"10.5281/zenodo.{recid}",
+        "conceptrecid": iodownloader.EXIOBASE3_CONFIG["concept_recid"],
+        "metadata": {"version": version},
+        "files": [
+            {"key": key, "checksum": "md5:" + hashlib.md5(content).hexdigest()} for key, content in files.items()
+        ],
+    }
+
+
+class _FakeZenodo:
+    """Answer Zenodo API and file requests for two EXIOBASE 3 releases."""
+
+    def __init__(self):
+        self.files = {
+            "2": {"IOT_2022_ixi.zip": b"new ixi", "IOT_2022_pxp.zip": b"new pxp", "Changelog.txt": b"log"},
+            "1": {"IOT_2021_ixi.zip": b"old ixi", "IOT_2022_ixi.zip": b"old 2022 ixi"},
+        }
+        self.records = {
+            "2": _zenodo_record(2, "3.11.2", self.files["2"]),
+            "1": _zenodo_record(1, "3.9.6", self.files["1"]),
+        }
+        self.downloads = []
+
+    def get(self, url, params=None, **kwargs):
+        api = iodownloader.EXIOBASE3_CONFIG["api_url"]
+        concept = iodownloader.EXIOBASE3_CONFIG["concept_recid"]
+        if url == f"{api}/{concept}":
+            return _FakeResponse(json=self.records["2"])
+        if url.startswith(f"{api}/"):
+            recid = url.rsplit("/", 1)[1]
+            if recid in self.records:
+                return _FakeResponse(json=self.records[recid])
+            return _FakeResponse(json={**self.records["2"], "conceptrecid": "999"})
+        if url == api:
+            # One release per page to exercise pagination.
+            return _FakeResponse(json={"hits": {"hits": [self.records["2"]]}, "links": {"next": f"{api}?page=2"}})
+        if url == f"{api}?page=2":
+            return _FakeResponse(json={"hits": {"hits": [self.records["1"]]}, "links": {}})
+        recid, filename = re.fullmatch(r"https://zenodo.org/records/(\d+)/files/(.+)\?download=1", url).groups()
+        self.downloads.append((recid, filename))
+        return _FakeResponse(self.files[recid][filename])
+
+
+@pytest.fixture
+def zenodo(monkeypatch):
+    """Replace network access of the downloader by a fake Zenodo."""
+    fake = _FakeZenodo()
+    monkeypatch.setattr(iodownloader.requests, "get", fake.get)
+    return fake
+
+
+def test_download_exiobase3_latest_by_default(tmp_path, zenodo):
+    """Without doi or version the latest release is downloaded and verified."""
+    log = iodownloader.download_exiobase3(tmp_path, years=2022)
+    assert sorted(zenodo.downloads) == [("2", "IOT_2022_ixi.zip"), ("2", "IOT_2022_pxp.zip")]
+    assert (tmp_path / "IOT_2022_ixi.zip").read_bytes() == b"new ixi"
+    assert log._content["version"] == "3.11.2 (10.5281/zenodo.2)"
+
+
+@pytest.mark.parametrize(
+    "selection",
+    [
+        {"version": "3.9.6"},
+        {"version": "v3.9.6"},
+        {"doi": "10.5281/zenodo.1"},
+        {"doi": "https://doi.org/10.5281/zenodo.1"},
+    ],
+)
+def test_download_exiobase3_selects_older_release(tmp_path, zenodo, selection):
+    """A version number or release DOI selects that release; years default to all."""
+    iodownloader.download_exiobase3(tmp_path, system="ixi", **selection)
+    assert sorted(zenodo.downloads) == [("1", "IOT_2021_ixi.zip"), ("1", "IOT_2022_ixi.zip")]
+
+
+@pytest.mark.parametrize(
+    "selection,message",
+    [
+        ({"version": "3.99"}, "3.11.2, 3.9.6"),
+        ({"doi": "10.1000/other"}, "not a Zenodo DOI"),
+        ({"doi": "10.5281/zenodo.42"}, "not an EXIOBASE 3 release"),
+        ({"doi": "10.5281/zenodo.1", "version": "3.9.6"}, "either doi or version"),
+    ],
+)
+def test_download_exiobase3_invalid_release(tmp_path, zenodo, selection, message):
+    """Unknown or ambiguous releases fail before any download."""
+    with pytest.raises(ValueError, match=message):
+        iodownloader.download_exiobase3(tmp_path, **selection)
+    assert zenodo.downloads == []
+
+
+def test_download_exiobase3_missing_file_warns(tmp_path, zenodo):
+    """Files absent from a release are reported instead of silently skipped."""
+    with pytest.warns(UserWarning, match="IOT_2021_pxp.zip"):
+        iodownloader.download_exiobase3(tmp_path, years=2021, version="3.9.6")
+    assert zenodo.downloads == [("1", "IOT_2021_ixi.zip")]
+
+
+def test_download_exiobase3_checksums(tmp_path, zenodo):
+    """Existing files are checked against the release, corrupt downloads fail."""
+    (tmp_path / "IOT_2022_ixi.zip").write_bytes(b"new ixi")
+    iodownloader.download_exiobase3(tmp_path, years=2022, system="ixi")
+    assert zenodo.downloads == []
+
+    with pytest.warns(UserWarning, match="differs from release 3.9.6"):
+        iodownloader.download_exiobase3(tmp_path, years=2022, system="ixi", version="3.9.6")
+    assert zenodo.downloads == []
+
+    iodownloader.download_exiobase3(tmp_path, years=2022, system="ixi", version="3.9.6", overwrite_existing=True)
+    assert (tmp_path / "IOT_2022_ixi.zip").read_bytes() == b"old 2022 ixi"
+
+    zenodo.files["2"]["IOT_2022_ixi.zip"] = b"corrupt"
+    with pytest.raises(OSError, match="Checksum mismatch"):
+        iodownloader.download_exiobase3(tmp_path, years=2022, system="ixi", overwrite_existing=True)

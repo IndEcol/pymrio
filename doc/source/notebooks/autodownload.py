@@ -6,7 +6,7 @@
 #       extension: .py
 #       format_name: light
 #       format_version: '1.5'
-#       jupytext_version: 1.15.0
+#       jupytext_version: 1.19.6
 #   kernelspec:
 #     display_name: Python 3 (ipykernel)
 #     language: python
@@ -50,12 +50,24 @@ exio_downloadlog = pymrio.download_exiobase3(
 print(exio_downloadlog)
 # -
 
-# By default, the download_exiobase3 fetches the latest version of EXIOBASE3
+# By default, download_exiobase3 fetches the latest version of EXIOBASE 3
 # available at the [EXIOBASE 3 Zenodo repository](https://doi.org/10.5281/zenodo.3583070).
-# To download one of the previous versions specify the DOI with the doi
-# parameter:
+# The download log records which release was downloaded (version number and DOI).
+# To download one of the previous versions, pass the version number:
 
 prev_version_storage = "/tmp/mrios/autodownload/EXIO3_7"
+exio_downlog_37 = pymrio.download_exiobase3(
+    storage_folder=prev_version_storage,
+    system="ixi",
+    years=2004,
+    version="3.7",
+)
+
+print(exio_downlog_37)
+
+# Alternatively, specify the Zenodo DOI of the release with the doi parameter
+# (here again for version 3.7):
+
 exio_downlog_37 = pymrio.download_exiobase3(
     storage_folder=prev_version_storage,
     system="ixi",
@@ -63,9 +75,20 @@ exio_downlog_37 = pymrio.download_exiobase3(
     doi="10.5281/zenodo.3583071",
 )
 
-print(exio_downlog_37)
-
-# We also recommend to specifiy a specific DOI version even when using the latest version of EXIOBASE. In that way the used version is documented in the code and can be reproduced in case a newer EXIOBASE version becomes available.
+# The release DOIs are listed in the "Versions" box of the
+# [EXIOBASE 3 Zenodo repository](https://doi.org/10.5281/zenodo.3583070).
+# An unknown version number raises an error which lists all available versions.
+#
+# We recommend to specify the version (or DOI) even when using the latest
+# version of EXIOBASE. In that way the used version is documented in the code
+# and can be reproduced when a newer EXIOBASE version becomes available.
+#
+# The downloaded files are verified against the checksums published on
+# Zenodo. Files already present in the storage folder are not downloaded
+# again; if they do not match the requested release (for example, because they
+# belong to another EXIOBASE version) a warning is shown. Use
+# ```overwrite_existing=True``` to replace them, or store each version in its
+# own folder.
 
 
 # ## WIOD download

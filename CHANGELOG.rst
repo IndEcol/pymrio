@@ -10,6 +10,12 @@ Unreleased
   per-consumer footprint and residual accounting. Signed inputs, bounded
   traversal, and safe finite-depth pruning are supported. Add test-MRIO
   examples, mathematical background, and independent numerical tests.
+* Fix ``download_exiobase3``, which found no files because Zenodo blocks
+  scraping of its record pages. Releases and files are now obtained from the
+  Zenodo REST API. The latest release is downloaded by default; pass
+  ``version`` (e.g. ``"3.9.6"``) or ``doi`` for a specific release. Downloads
+  are verified against the published checksums, and missing files or existing
+  files from another release raise a warning.
 
 *******************
 v0.7.0 - 20261019

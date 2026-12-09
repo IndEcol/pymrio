@@ -1,9 +1,11 @@
 """Utility functions for automatic downloading of public MRIO databases."""
 
 import getpass
+import hashlib
 import itertools
 import os
 import re
+import warnings
 import zipfile
 from collections import namedtuple
 
@@ -35,12 +37,10 @@ EORA26_CONFIG = {
 }
 
 EXIOBASE3_CONFIG = {
-    "url_db_view": "https://doi.org/10.5281/zenodo.3583070",  # lastest version
-    # "url_db_view": "https://doi.org/10.5281/zenodo.3583071",  # version 3.7
-    # "url_db_view": "https://doi.org/10.5281/zenodo.4277368",  # version 3.8
-    "url_db_content": "",
-    "mrio_regex": r"https://zenodo.org/records/\d*/files/IOT_\d\d\d\d_[p,i]x[p,i].zip",
-    "requests_func": requests.get,
+    # The Zenodo concept record groups all EXIOBASE 3 releases.
+    "api_url": "https://zenodo.org/api/records",
+    "concept_doi": "10.5281/zenodo.3583070",
+    "concept_recid": "3583070",
 }
 
 
@@ -569,32 +569,89 @@ def download_exiobase2():
     return
 
 
+def _zenodo_json(url, params=None):
+    """Return the JSON answer of a Zenodo REST API request."""
+    req = requests.get(url, params=params, headers=HEADERS)
+    if req.status_code != 200:
+        raise requests.exceptions.HTTPError(f"HTTP Error {req.status_code} for {url}")
+    return req.json()
+
+
+def _exiobase3_versions():
+    """Return all published EXIOBASE 3 Zenodo records, newest first."""
+    records = []
+    url = EXIOBASE3_CONFIG["api_url"]
+    params = {
+        "q": f"conceptrecid:{EXIOBASE3_CONFIG['concept_recid']}",
+        "allversions": "true",
+        "sort": "newest",
+        "size": 25,
+    }
+    while url:
+        answer = _zenodo_json(url, params=params)
+        records += answer["hits"]["hits"]
+        # The next link already contains the query parameters.
+        url, params = answer.get("links", {}).get("next"), None
+    return records
+
+
+def _exiobase3_record(doi=None, version=None):
+    """Return the Zenodo record of an EXIOBASE 3 release.
+
+    Without doi and version, this is the latest release.
+    """
+    if doi is not None and version is not None:
+        raise ValueError("Pass either doi or version, not both")
+    if version is not None:
+        records = _exiobase3_versions()
+        version = str(version).strip().lstrip("vV")
+        for record in records:
+            if record["metadata"].get("version") == version:
+                return record
+        available = ", ".join(record["metadata"].get("version", "?") for record in records)
+        raise ValueError(f"EXIOBASE version {version} not found on Zenodo. Available versions: {available}")
+
+    doi = EXIOBASE3_CONFIG["concept_doi"] if doi is None else doi
+    match = re.fullmatch(r"(?:https?://(?:dx\.)?doi\.org/)?10\.5281/zenodo\.(\d+)", doi.strip())
+    if not match:
+        raise ValueError(f"{doi} is not a Zenodo DOI (expected 10.5281/zenodo.<number>)")
+    # The concept record id redirects to the latest release.
+    record = _zenodo_json(f"{EXIOBASE3_CONFIG['api_url']}/{match.group(1)}")
+    if str(record.get("conceptrecid")) != EXIOBASE3_CONFIG["concept_recid"]:
+        raise ValueError(f"{doi} is not an EXIOBASE 3 release")
+    return record
+
+
+def _md5(filename):
+    """Calculate the md5 checksum of a file."""
+    md5 = hashlib.md5()
+    with open(filename, "rb") as ff:
+        for chunk in iter(lambda: ff.read(1024 * 1024), b""):
+            md5.update(chunk)
+    return md5.hexdigest()
+
+
 def download_exiobase3(
     storage_folder,
     years=None,
     system=None,
     overwrite_existing=False,
-    doi="10.5281/zenodo.3583070",
+    doi=None,
+    version=None,
 ):
     """Download EXIOBASE 3 files from Zenodo.
 
     Since version 3.7, EXIOBASE has been published on
-    the Zenodo scientific data repository.
+    the Zenodo scientific data repository
+    (https://doi.org/10.5281/zenodo.3583070).
     By default, this function downloads the latest
-    available version from Zenodo.
-    To download a previous version,
-    specify the corresponding DOI using the 'doi' parameter.
+    available version. To download a previous release,
+    pass either its version number (e.g. '3.9.6') or its
+    Zenodo DOI. An unknown version raises an error listing
+    all available versions.
 
-        - lastest version: 10.5281/zenodo.3583070
-        - Version 3.10.1: 10.5281/zenodo.18937492
-        - Version 3.9.6: 10.5281/zenodo.15689391
-        - Version 3.9.5: 10.5281/zenodo.14869924
-        - Version 3.9.4: 10.5281/zenodo.14614930
-        - Version 3.8.2: 10.5281/zenodo.5589597
-        - Version 3.8.1: 10.5281/zenodo.4588235
-        - Version 3.8: 10.5281/zenodo.4277368
-        - Version 3.7: 10.5281/zenodo.3583071
-
+    Downloaded files are verified against the checksums
+    published on Zenodo.
 
     Parameters
     ----------
@@ -602,7 +659,6 @@ def download_exiobase3(
         Location to store the download, folder will be created if
         not existing. If the file is already present in the folder,
         the download of the specific file will be skipped.
-
 
     years: list of int or str, optional
         If years is given only downloads the specific years (be default all years will be downloaded).
@@ -616,13 +672,18 @@ def download_exiobase3(
     overwrite_existing: boolean, optional
         If False, skip download of file already existing in
         the storage folder (default). Set to True to replace
-        files.
+        files. Existing files which do not match the checksum
+        of the requested release raise a warning.
 
     doi: string, optional.
-        The EXIOBASE DOI to be downloaded. By default that resolves
-        to the DOI citing the latest available version. For the previous DOI
-        see the block 'Versions' on the right hand side of
-        https://zenodo.org/record/4277368.
+        Zenodo DOI of a specific EXIOBASE 3 release, e.g.
+        '10.5281/zenodo.15689391' for version 3.9.6. The concept DOI
+        '10.5281/zenodo.3583070' resolves to the latest release.
+        Cannot be combined with 'version'.
+
+    version: string, optional.
+        EXIOBASE 3 version number, e.g. '3.9.6' or '3.8.2'.
+        Cannot be combined with 'doi'.
 
     Returns
     -------
@@ -631,18 +692,14 @@ def download_exiobase3(
     """
     os.makedirs(storage_folder, exist_ok=True)
 
-    doi_url = "https://doi.org/" + doi
-    EXIOBASE3_CONFIG["url_db_view"] = doi_url
+    record = _exiobase3_record(doi=doi, version=version)
+    release = f"{record['metadata'].get('version')} ({record['doi']})"
+    file_pattern = re.compile(r"IOT_(\d{4})_(pxp|ixi)\.zip")
+    available_files = {ff["key"]: ff for ff in record["files"] if file_pattern.fullmatch(ff["key"])}
 
-    exio_web_content = _get_url_datafiles(**EXIOBASE3_CONFIG)
-
-    file_pattern = re.compile(r"IOT_[1,2]\d\d\d_[p,i]x[p,i]\.zip")
-    available_files = [file_pattern.search(url).group() for url in exio_web_content.data_urls]
-
-    available_years = {filename.split("_")[1] for filename in available_files}
     if type(years) is int or type(years) is str:
         years = [years]
-    years = years if years else list(available_years)
+    years = years if years else sorted({file_pattern.fullmatch(key).group(1) for key in available_files})
 
     system = system if system else ["pxp", "ixi"]
     if type(system) is str:
@@ -653,29 +710,45 @@ def download_exiobase3(
         description="Download log of EXIOBASE3",
         name="EXIO3",
         system=",".join(system),
-        version=doi,
+        version=release,
     )
 
-    requested_urls = []
-    for file_specs in itertools.product(years, system):
-        filename = list(
-            filter(
-                lambda x: str(file_specs[0]) in x and str(file_specs[1]) in x,
-                available_files,
-            )
-        )
-
-        if not filename:
-            downlog._add_fileio(f"Could not find EXIOBASE 3 source file with >{file_specs[0]}< and >{file_specs[1]}<")
+    requested_files = []
+    for year, classification in itertools.product(years, system):
+        filename = f"IOT_{year}_{classification}.zip"
+        if filename not in available_files:
+            message = f"Could not find EXIOBASE 3 source file {filename} in release {release}"
+            downlog._add_fileio(message)
+            warnings.warn(message, stacklevel=2)
             continue
-        requested_urls += [u for u in exio_web_content.data_urls for f in filename if f in u]
+        requested_files.append(filename)
 
+    existing = set() if overwrite_existing else set(os.listdir(storage_folder))
     downlog = _download_urls(
-        url_list=requested_urls,
+        url_list=[
+            f"https://zenodo.org/records/{record['id']}/files/{filename}?download=1" for filename in requested_files
+        ],
         storage_folder=storage_folder,
         overwrite_existing=overwrite_existing,
         downlog_handler=downlog,
     )
+
+    for filename in requested_files:
+        checksum = available_files[filename].get("checksum", "")
+        if not checksum.startswith("md5:"):
+            continue
+        if _md5(os.path.join(storage_folder, filename)) == checksum[4:]:
+            continue
+        if filename in existing:
+            message = (
+                f"Existing file {filename} differs from release {release}; use overwrite_existing=True to replace it"
+            )
+            downlog._add_fileio(message)
+            warnings.warn(message, stacklevel=2)
+        else:
+            downlog._add_fileio(f"Checksum mismatch for downloaded file {filename}")
+            downlog.save()
+            raise OSError(f"Checksum mismatch for downloaded file {filename}, please retry the download")
 
     downlog.save()
     return downlog
