@@ -44,6 +44,7 @@ from pymrio.tools.iomath import (
     calc_S,
     calc_S_Y,
     calc_x,
+    calc_x_diag,
     calc_x_from_L,
     calc_Z,
     recalc_M,
@@ -54,6 +55,14 @@ from pymrio.tools.iospa import calc_spa
 # internal functions
 # def _warn_deprecation(message):  # pragma: no cover
 #     warnings.warn(message, DeprecationWarning, stacklevel=2)
+
+
+def _aggregate_Y(Y):
+    """Sum final demand across categories, one column per region."""
+    try:
+        return Y.T.groupby(level="region", sort=False).sum().T
+    except (AssertionError, KeyError):
+        return Y.T.groupby(level=0, sort=False).sum().T
 
 
 # Constants for column name validation
@@ -992,7 +1001,7 @@ class Extension(_BaseSystem):
         """Return string representation."""
         return super().__str__("Extension {} with parameters: ").format(self.name)
 
-    def calc_system(self, x, Y, Y_agg=None, L=None, G=None, population=None):
+    def calc_system(self, x, Y, Y_agg=None, L=None, G=None, population=None, x_diag=None):
         """Calculate the missing part of the extension plus accounts.
 
         This method allows to specify an aggregated Y_agg for the
@@ -1033,17 +1042,15 @@ class Extension(_BaseSystem):
             M_down is not calculated.
         population : pandas.DataFrame or np.array, optional
             Row vector with population per region
+        x_diag : pandas.DataFrame, optional
+            calc_x_diag(L, Y_agg), shared across extensions. Calculated if None.
         """
         # TODO This should only be used for calculating the full system.
         # TODO There needs to be a new method for calculating the system
         # for a different demand vector in here
 
         if Y_agg is None:
-            try:
-                Y_agg = Y.T.groupby(level="region", sort=False).sum().T
-
-            except (AssertionError, KeyError):
-                Y_agg = Y.T.groupby(level=0, sort=False).sum().T
+            Y_agg = _aggregate_Y(Y)
 
         y_vec = Y.sum(axis=0)
 
@@ -1099,7 +1106,7 @@ class Extension(_BaseSystem):
             if L is None:
                 logging.debug("Not possilbe to calculate D accounts - L not present")
                 return None
-            self.D_cba, self.D_pba, self.D_imp, self.D_exp = calc_accounts(self.S, L, Y_agg)
+            self.D_cba, self.D_pba, self.D_imp, self.D_exp = calc_accounts(self.S, L, Y_agg, x_diag=x_diag)
             logging.debug(f"{self.name} - Accounts D calculated")
 
         # aggregate to country
@@ -2393,6 +2400,14 @@ class IOSystem(_BaseSystem):
         if isinstance(extensions, str):
             extensions = [extensions]
 
+        accounts = ("D_cba", "D_pba", "D_imp", "D_exp")
+        x_diag = None
+        if self.L is not None and any(getattr(getattr(self, e), a) is None for e in extensions for a in accounts):
+            # the same for every extension, so calculate it once
+            if Y_agg is None:
+                Y_agg = _aggregate_Y(self.Y)
+            x_diag = calc_x_diag(self.L, Y_agg)
+
         for ext_name in extensions:
             self.meta._add_modify(f"Calculating accounts for extension {ext_name}")
             ext = getattr(self, ext_name)
@@ -2403,6 +2418,7 @@ class IOSystem(_BaseSystem):
                 G=self.G,
                 Y_agg=Y_agg,
                 population=self.population,
+                x_diag=x_diag,
             )
         return self
 

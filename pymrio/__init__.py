@@ -61,6 +61,7 @@ from pymrio.tools.iomath import (
     calc_S,
     calc_S_Y,
     calc_x,
+    calc_x_diag,
     calc_x_from_L,
     calc_Z,
 )
@@ -139,6 +140,7 @@ __all__ = [
     "calc_S",
     "calc_S_Y",
     "calc_x",
+    "calc_x_diag",
     "calc_x_from_L",
     "calc_Z",
     # tools.iospa

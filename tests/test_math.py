@@ -28,6 +28,7 @@ from pymrio.tools.iomath import calc_M_down  # noqa
 from pymrio.tools.iomath import calc_S  # noqa
 from pymrio.tools.iomath import calc_S_Y  # noqa
 from pymrio.tools.iomath import calc_x  # noqa
+from pymrio.tools.iomath import calc_x_diag  # noqa
 from pymrio.tools.iomath import calc_x_from_L  # noqa
 from pymrio.tools.iomath import calc_Z  # noqa
 from pymrio.tools.ioutil import diagonalize_columns_to_sectors  # noqa
@@ -830,3 +831,53 @@ def test_calc_accounts_matches_dense_product():
     pdt.assert_frame_equal(D_imp, pd.DataFrame(S @ x_trade), check_exact=False, rtol=1e-12)
     npt.assert_allclose(D_pba.to_numpy(), S.to_numpy() * x_diag.to_numpy().sum(1), rtol=1e-12)
     npt.assert_allclose(D_exp.to_numpy(), S.to_numpy() * x_trade.to_numpy().sum(1), rtol=1e-12)
+
+
+@pytest.mark.parametrize("share", [3e-2, 1e-3, 1.5e-4, 1e-8, 1e-14, 0.0])
+@pytest.mark.parametrize("mixed_sign", [False, True])
+def test_calc_accounts_tiny_trade_share(share, mixed_sign):
+    """Traded accounts stay accurate when one region barely trades, down to not at all."""
+    rng = np.random.default_rng(11)
+    regions = ["r1", "r2", "r3", "r4"]
+    idx = pd.MultiIndex.from_product([regions, ["s1", "s2", "s3", "s4", "s5"]], names=["region", "sector"])
+    own = np.asarray(idx.get_level_values("region") == "r2")
+    L = np.eye(20) + rng.random((20, 20)) * 0.2
+    L[np.ix_(~own, own)] *= share
+    L[np.ix_(own, ~own)] *= share
+    Y = rng.random((20, 4)) + 0.1
+    Y[~own, 1] *= share
+    Y[np.ix_(own, [0, 2, 3])] *= share
+    S = rng.standard_normal((4, 20)) if mixed_sign else rng.random((4, 20)) + 0.1
+    L = pd.DataFrame(L, index=idx, columns=idx)
+    S = pd.DataFrame(S, columns=idx)
+    Y = pd.DataFrame(Y, index=idx, columns=pd.Index(regions, name="region"))
+
+    _, _, D_imp, D_exp = calc_accounts(S, L, Y)
+
+    x_trade = L @ diagonalize_columns_to_sectors(Y)
+    for reg in regions:
+        x_trade.loc[reg, reg] = 0
+    # error relative to the magnitude of the traded terms, so exact zeros must stay exact
+    scale = np.abs(S.to_numpy()) @ np.abs(x_trade.to_numpy())
+    assert (np.abs(D_imp.to_numpy() - (S @ x_trade).to_numpy()) <= 1e-13 * scale).all()
+    x_exp = x_trade.to_numpy().sum(1)
+    assert (np.abs(D_exp.to_numpy() - S.to_numpy() * x_exp) <= 1e-13 * np.abs(S.to_numpy() * x_exp)).all()
+
+
+def test_calc_accounts_nan_in_domestic_block():
+    """A NaN in a domestic block of L stays out of the traded accounts, as set_dom_block drops it."""
+    rng = np.random.default_rng(3)
+    idx = pd.MultiIndex.from_product([["r1", "r2"], ["s1", "s2"]], names=["region", "sector"])
+    L = pd.DataFrame(np.eye(4) + rng.random((4, 4)) * 0.2, index=idx, columns=idx)
+    L.iloc[0, 1] = np.nan
+    S = pd.DataFrame(rng.random((3, 4)), columns=idx)
+    Y = pd.DataFrame(rng.random((4, 2)), index=idx, columns=pd.Index(["r1", "r2"], name="region"))
+
+    _, _, D_imp, D_exp = calc_accounts(S, L, Y)
+
+    # the per-sector product, as L @ diagonalize_columns_to_sectors(Y) would spread the NaN through 0 * NaN
+    x_trade = calc_x_diag(L, Y)
+    for reg in ["r1", "r2"]:
+        x_trade.loc[reg, reg] = 0
+    pdt.assert_frame_equal(D_imp, pd.DataFrame(S @ x_trade), check_exact=False, rtol=1e-12)
+    pdt.assert_frame_equal(D_exp, calc_F(S, x_trade.sum(axis=1)), check_exact=False, rtol=1e-12)
