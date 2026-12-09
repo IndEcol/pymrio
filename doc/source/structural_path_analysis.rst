@@ -176,7 +176,14 @@ footprints, and matrix-vector calculations for tier totals and pruning bounds.
 Large MRIOs still require memory for these matrices. It does not construct an
 additional full Leontief inverse, and it does not accept scipy sparse inputs.
 
-Pandas provides export and plotting without an additional SPA plotting API:
+Pandas provides export and plotting without an additional SPA plotting API.
+The :doc:`SPA examples notebook <notebooks/structural_path_analysis_examples>`
+illustrates the path expansion on a toy economy and shows ways to visualize
+EXIOBASE 3 results, including production layers, ranked paths, coverage
+curves, and path trees. A case study of the PM2.5 footprint of Belgian health
+care shows how deep supply chains reach, how paths compare with the exact
+attribution of emissions, and which results are robust across search settings
+and EXIOBASE releases.
 
 .. code-block:: python
 
@@ -261,3 +268,8 @@ informed the mathematical conventions and algorithm choices:
 
 See :doc:`math` for the underlying MRIO notation and
 :func:`~pymrio.calc_spa` for the complete parameter reference.
+
+.. toctree::
+   :hidden:
+
+   notebooks/structural_path_analysis_examples
