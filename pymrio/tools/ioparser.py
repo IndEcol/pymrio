@@ -943,7 +943,9 @@ def parse_wiod(path, year=None, names=("isic", "c_codes"), popvector=None):
         wiot_data[wiot_data[wiot_header["region"]] == "USA"].iloc[:, 0 : max(index_wiot_headers) + 1]
     ).astype("str")
 
-    wiot_sector_lookup.columns = [entry[1] for entry in sorted(zip(wiot_header.values(), wiot_header.keys()))]
+    wiot_sector_lookup.columns = [
+        entry[1] for entry in sorted(zip(wiot_header.values(), wiot_header.keys(), strict=False))
+    ]
     wiot_sector_lookup = wiot_sector_lookup.set_index("code", drop=False)
     _Y = Y.T.iloc[
         :,
@@ -955,7 +957,7 @@ def parse_wiod(path, year=None, names=("isic", "c_codes"), popvector=None):
         ],
     ]
     wiot_fd_lookup = _Y[_Y.iloc[:, wiot_header["region"]] == "USA"].astype("str")
-    wiot_fd_lookup.columns = [entry[1] for entry in sorted(zip(wiot_header.values(), wiot_header.keys()))]
+    wiot_fd_lookup.columns = [entry[1] for entry in sorted(zip(wiot_header.values(), wiot_header.keys(), strict=False))]
     wiot_fd_lookup = wiot_fd_lookup.set_index("c_code", drop=False)
     wiot_fd_lookup.index.name = "code"
 

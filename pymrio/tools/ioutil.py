@@ -11,7 +11,6 @@ import ssl
 import zipfile
 from collections import namedtuple
 from pathlib import Path
-from typing import Union
 
 import numpy as np
 import pandas as pd
@@ -242,7 +241,7 @@ def build_agg_matrix(agg_vector, pos_dict=None):
     return agg_matrix
 
 
-def diagonalize_columns_to_sectors(df: pd.DataFrame, sector_index_level: Union[str, int] = "sector") -> pd.DataFrame:
+def diagonalize_columns_to_sectors(df: pd.DataFrame, sector_index_level: str | int = "sector") -> pd.DataFrame:
     """Add the resolution of the rows to columns by diagonalizing.
 
     Parameters

@@ -17,7 +17,6 @@ import typing
 import warnings
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Union
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -457,7 +456,7 @@ class _BaseSystem:
             warnings.warn("No attributes available to get sectors", stacklevel=2)
             return None
 
-    def get_DataFrame(self, data=False, with_unit=True, with_population=True) -> Iterator[Union[pd.DataFrame, str]]:
+    def get_DataFrame(self, data=False, with_unit=True, with_population=True) -> Iterator[pd.DataFrame | str]:
         """Yield all panda.DataFrames or there names.
 
         Notes
@@ -580,7 +579,7 @@ class _BaseSystem:
             warnings.warn(f'Unknown system type {str(type(self))} - set to "undef"', stacklevel=2)
             file_para["systemtype"] = "undef"
 
-        for df, df_name in zip(self.get_DataFrame(data=True), self.get_DataFrame()):
+        for df, df_name in zip(self.get_DataFrame(data=True), self.get_DataFrame(), strict=False):
             if type(df.index) is pd.MultiIndex:
                 nr_index_col = len(df.index.levels)
             else:
@@ -633,14 +632,14 @@ class _BaseSystem:
 
         """
         if type(regions) is list:
-            regions = dict(zip(self.get_regions(), regions))
+            regions = dict(zip(self.get_regions(), regions, strict=False))
 
-        for iodf_name, iodf in zip(self.get_DataFrame(data=False), self.get_DataFrame(data=True)):
+        for iodf_name, iodf in zip(self.get_DataFrame(data=False), self.get_DataFrame(data=True), strict=False):
             self.__dict__[iodf_name] = iodf.rename(index=regions, columns=regions)
 
         try:
             for ext in self.get_extensions(data=True):
-                for extdf_name, extdf in zip(ext.get_DataFrame(data=False), ext.get_DataFrame(data=True)):
+                for extdf_name, extdf in zip(ext.get_DataFrame(data=False), ext.get_DataFrame(data=True), strict=False):
                     ext.__dict__[extdf_name] = extdf.rename(index=regions, columns=regions)
         except Exception as _:
             pass
@@ -661,14 +660,14 @@ class _BaseSystem:
 
         """
         if type(sectors) is list:
-            sectors = dict(zip(self.get_sectors(), sectors))
+            sectors = dict(zip(self.get_sectors(), sectors, strict=False))
 
-        for iodf_name, iodf in zip(self.get_DataFrame(data=False), self.get_DataFrame(data=True)):
+        for iodf_name, iodf in zip(self.get_DataFrame(data=False), self.get_DataFrame(data=True), strict=False):
             self.__dict__[iodf_name] = iodf.rename(index=sectors, columns=sectors)
 
         try:
             for ext in self.get_extensions(data=True):
-                for extdf_name, extdf in zip(ext.get_DataFrame(data=False), ext.get_DataFrame(data=True)):
+                for extdf_name, extdf in zip(ext.get_DataFrame(data=False), ext.get_DataFrame(data=True), strict=False):
                     ext.__dict__[extdf_name] = extdf.rename(index=sectors, columns=sectors)
         except Exception as _e:
             pass
@@ -688,14 +687,14 @@ class _BaseSystem:
 
         """
         if type(Y_categories) is list:
-            Y_categories = dict(zip(self.get_Y_categories(), Y_categories))
+            Y_categories = dict(zip(self.get_Y_categories(), Y_categories, strict=False))
 
-        for iodf_name, iodf in zip(self.get_DataFrame(data=False), self.get_DataFrame(data=True)):
+        for iodf_name, iodf in zip(self.get_DataFrame(data=False), self.get_DataFrame(data=True), strict=False):
             self.__dict__[iodf_name] = iodf.rename(index=Y_categories, columns=Y_categories)
 
         try:
             for ext in self.get_extensions(data=True):
-                for extdf_name, extdf in zip(ext.get_DataFrame(data=False), ext.get_DataFrame(data=True)):
+                for extdf_name, extdf in zip(ext.get_DataFrame(data=False), ext.get_DataFrame(data=True), strict=False):
                     ext.__dict__[extdf_name] = extdf.rename(index=Y_categories, columns=Y_categories)
         except Exception:
             pass
@@ -1532,7 +1531,7 @@ class Extension(_BaseSystem):
         )
 
         retdict = {}
-        for rowname, data in zip(self.get_DataFrame(), self.get_DataFrame(data=True)):
+        for rowname, data in zip(self.get_DataFrame(), self.get_DataFrame(data=True), strict=False):
             retdict[rowname] = pd.DataFrame(data.loc[row])
         if name:
             retdict["name"] = name
@@ -2011,6 +2010,7 @@ class Extension(_BaseSystem):
         for df_name, df in zip(
             self.get_DataFrame(data=False, with_unit=False),
             self.get_DataFrame(data=True, with_unit=False),
+            strict=False,
         ):
             setattr(
                 new_extension,
@@ -2746,7 +2746,7 @@ class IOSystem(_BaseSystem):
         ext_data = self.get_extensions(names=extensions, data=True)
 
         result = {}
-        for ext_name, _inst_name, ext in zip(extensions, instance_names, ext_data):
+        for ext_name, _inst_name, ext in zip(extensions, instance_names, ext_data, strict=False):
             method_fun = getattr(ext, method)
             result[ext_name] = method_fun(*args, **kwargs)
         return result
@@ -2871,6 +2871,7 @@ class IOSystem(_BaseSystem):
         for ext, ext_name in zip(
             self.get_extensions(data=True),
             self.get_extensions(instance_names=True),
+            strict=False,
         ):
             ext_path = path / ext_name
 
@@ -3170,6 +3171,7 @@ class IOSystem(_BaseSystem):
             for ik_name, ik_df in zip(
                 extension.get_DataFrame(data=False, with_unit=False),
                 extension.get_DataFrame(data=True, with_unit=False),
+                strict=False,
             ):
                 # Without unit - this is reset aftwards if necessary
                 if ik_df.index.names == ["region", "sector"] == ik_df.columns.names:
@@ -3810,6 +3812,7 @@ def extension_convert(
     for df, df_name in zip(
         result_ext.get_DataFrame(data=True, with_unit=True),
         result_ext.get_DataFrame(data=False, with_unit=True),
+        strict=False,
     ):
         if df_name == "unit":
             df_result = df.groupby(level=df.index.names).agg(lambda x: ",".join(set(x)))

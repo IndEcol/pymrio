@@ -30,7 +30,7 @@ def _exhaustive_paths(A, S, Y, depth, cutoff=0.0):
     for consumer, tier in itertools.product(range(Y.shape[1]), range(depth + 1)):
         for path in itertools.product(range(len(S)), repeat=tier + 1):
             impact = S[path[-1]] * Y[path[0], consumer]
-            for supplier, customer in zip(path[1:], path[:-1]):
+            for supplier, customer in zip(path[1:], path[:-1], strict=False):
                 impact *= A[supplier, customer]
             if impact != 0 and abs(impact) >= cutoff:
                 expected[consumer, path] = impact
@@ -207,7 +207,7 @@ def test_pandas_alignment_and_complete_multiindex_paths(small_system, as_frame):
     pdt.assert_frame_equal(shuffled.totals, expected.totals)
     assert expected.indicator == ("CO2", "air")
     assert expected.totals.index.equals(consumers)
-    for item, original in zip((A, S, Y), before):
+    for item, original in zip((A, S, Y), before, strict=False):
         if isinstance(item, pd.DataFrame):
             pdt.assert_frame_equal(item, original)
         else:
@@ -415,7 +415,7 @@ def test_bundled_mrio_paths_tiers_and_footprints(test_mrio):
     # Check every reported path via independent labeled coefficient lookups.
     for row in result.paths.itertuples():
         expected = io.Y.loc[row.path[0], row.final_demand] * s.loc[row.path[-1]]
-        for supplier, customer in zip(row.path[1:], row.path[:-1]):
+        for supplier, customer in zip(row.path[1:], row.path[:-1], strict=False):
             expected *= io.A.loc[supplier, customer]
         assert row.contribution == pytest.approx(expected)
 

@@ -3,7 +3,6 @@
 import heapq
 from dataclasses import dataclass
 from numbers import Integral, Real
-from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -54,7 +53,7 @@ class SPAResult:
     visited_nodes: int
     max_depth: int
     cutoff: float
-    top_n: Optional[int]
+    top_n: int | None
     indicator: object = None
     unit: object = None
 

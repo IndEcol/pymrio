@@ -140,7 +140,7 @@ def test_accounts_align_shuffled_inputs(labeled_mrio):
     expected = pymrio.calc_accounts(S, L, Y)
     order = [2, 0, 3, 1]
     actual = pymrio.calc_accounts(S.iloc[:, ::-1], L.iloc[order, order], Y.iloc[order])
-    for before, after in zip(expected, actual):
+    for before, after in zip(expected, actual, strict=False):
         pdt.assert_frame_equal(after.reindex(index=before.index, columns=before.columns), before, check_exact=False)
 
 
@@ -160,5 +160,7 @@ def test_trade_accounts_include_imported_inputs_to_domestic_final_demand():
     S = pd.DataFrame([[1.0, 2.0]], index=["emissions"], columns=index)
     Y = pd.DataFrame([[100.0, 0.0], [0.0, 0.0]], index=index, columns=pd.Index(["r1", "r2"], name="region"))
     D_cba, D_pba, D_imp, D_exp = pymrio.calc_accounts(S, pymrio.calc_L(A), Y)
-    for actual, values in zip((D_cba, D_pba, D_imp, D_exp), ([200.0, 0.0], [100.0, 100.0], [100.0, 0.0], [0.0, 100.0])):
+    for actual, values in zip(
+        (D_cba, D_pba, D_imp, D_exp), ([200.0, 0.0], [100.0, 100.0], [100.0, 0.0], [0.0, 100.0]), strict=False
+    ):
         pdt.assert_frame_equal(actual, pd.DataFrame([values], index=S.index, columns=index))
