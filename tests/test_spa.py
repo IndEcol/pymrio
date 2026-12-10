@@ -389,7 +389,14 @@ def test_numpy_integer_options_are_supported():
 def test_ranked_signed_sums_cannot_return_infinite_accounting():
     """Sorting finite signed paths must not silently overflow their subtotal."""
     demand = [1e308, -9e307, 1e308, -9e307]
-    with np.errstate(over="ignore", invalid="ignore"), pytest.raises(ValueError, match="accounting overflowed"):
+    # Which check fails depends on the BLAS summation order of the footprint:
+    # summed sequentially (e.g. OpenBLAS) it stays finite and the accounting of
+    # the ranked paths overflows; with pairwise or SIMD summation (e.g. Apple
+    # Accelerate) the footprint itself overflows. Both must raise.
+    with (
+        np.errstate(over="ignore", invalid="ignore"),
+        pytest.raises(ValueError, match="(accounting|footprint or tier calculation) overflowed"),
+    ):
         _spa(np.zeros((4, 4)), np.ones(4), demand, max_depth=0)
 
 
