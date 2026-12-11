@@ -28,6 +28,14 @@ WIOD2013_CONFIG = {
     "satellites": ["SEA", "AIR", "CO2", "EM", "EU", "lan", "mat", "wat"],
 }
 
+WIOD2016_CONFIG = {
+    # WIOD 2016 release on DataverseNL (CC BY 4.0, no login required)
+    "doi": "doi:10.34894/PJ2M1C",
+    "dataverse_api": "https://dataverse.nl/api",
+    "wiot_archive": "WIOTS_in_EXCEL.zip",
+    "sea_file": "Socio_Economic_Accounts.xlsx",
+}
+
 EORA26_CONFIG = {
     "url_db_view": "http://worldmrio.com/simplified/",
     "url_db_content": "http://worldmrio.com/",
@@ -450,8 +458,8 @@ def download_wiod2013(
 
     Note
     ----
-    The more recent 2016 release of WIOD lacks the environmental extensions
-    and is not supported by pymrio.
+    The more recent 2016 release of WIOD (without environmental extensions)
+    can be downloaded with pymrio.download_wiod2016.
 
     Parameters
     ----------
@@ -561,6 +569,109 @@ def download_wiod2013(
             if member is None:
                 raise FileNotFoundError(f"{account} accounts not found in {config['env_archive']} of the {release}")
             get_member(env_url, config["env_archive"], member)
+
+    downlog.save()
+    return downlog
+
+
+def download_wiod2016(storage_folder, years=None, sea=True, overwrite_existing=False):
+    """Download the 2016 release of WIOD from DataverseNL.
+
+    The WIOD 2016 release (2000 - 2014, 43 countries and the rest of the
+    world, 56 sectors) is published by the Groningen Growth and Development
+    Centre on DataverseNL (https://doi.org/10.34894/PJ2M1C) under the
+    Creative Commons Attribution 4.0 license. Please cite Timmer et al. (2015)
+    when using the data. The release does not include environmental
+    extensions.
+
+    The world input-output tables are distributed in one large archive (about
+    920 MB). This function only downloads the tables of the requested years
+    (about 61 MB per year, xlsb format) from this archive. The
+    socio-economic accounts are stored as 'Socio_Economic_Accounts.xlsx'. The
+    downloaded files can be parsed with pymrio.parse_wiod2016.
+
+    Parameters
+    ----------
+    storage_folder: str, valid path
+        Location to store the download, folder will be created if
+        not existing. If the file is already present in the folder,
+        the download of the specific file will be skipped.
+
+    years: list of int or str, optional
+        If years is given only downloads the specific years (default: all
+        years). The years can be given in 2 or 4 digits. Pass an empty list
+        to only download the socio-economic accounts.
+
+    sea: boolean, optional
+        If True (default), download the socio-economic accounts.
+
+    overwrite_existing: boolean, optional
+        If False, skip download of file already existing in
+        the storage folder (default). Set to True to replace
+        files.
+
+    Returns
+    -------
+    Meta data of the downloaded MRIOs
+
+    """
+    os.makedirs(storage_folder, exist_ok=True)
+    config = WIOD2016_CONFIG
+
+    if type(years) is int or type(years) is str:
+        years = [years]
+
+    version, files = _dataverse_dataset(config["dataverse_api"], config["doi"])
+    release = f"WIOD 2016 release ({config['doi']}, version {version})"
+
+    def access_url(filename):
+        if filename not in files:
+            raise FileNotFoundError(f"{filename} not found in the {release}")
+        return f"{config['dataverse_api']}/access/datafile/{files[filename]['id']}"
+
+    downlog = MRIOMetaData._make_download_log(
+        location=storage_folder,
+        description="Download log of WIOD 2016",
+        name="WIOD",
+        system="IxI",
+        version=release,
+    )
+
+    # IO tables, one file per year in the archive (e.g. WIOT2014_Nov16_ROW.xlsb)
+    wiot_url = access_url(config["wiot_archive"])
+    wiot_pattern = re.compile(r"WIOT(\d{4})_\w+\.xlsb", re.IGNORECASE)
+    wiot_members = {}
+    for member in _remote_zip_namelist(wiot_url):
+        match = wiot_pattern.fullmatch(os.path.basename(member))
+        if match:
+            wiot_members[match.group(1)] = member
+    if years is None:
+        years = sorted(wiot_members)
+    else:
+        years = [str(yy) if len(str(yy)) == 4 else "20" + str(yy).zfill(2)[-2:] for yy in years]
+    for year in years:
+        if year not in wiot_members:
+            message = f"No WIOD table for the year {year} in the {release}"
+            downlog._add_fileio(message)
+            warnings.warn(message, stacklevel=2)
+            continue
+        filename = os.path.basename(wiot_members[year])
+        storage_file = os.path.join(storage_folder, filename)
+        if not overwrite_existing and os.path.exists(storage_file):
+            downlog._add_fileio(f"Skip download existing file {filename}")
+            continue
+        _download_remote_zip_member(wiot_url, wiot_members[year], storage_file)
+        downlog._add_fileio(f"Downloaded {wiot_members[year]} from {config['wiot_archive']} of the {release}")
+        downlog.save()
+
+    if sea:
+        sea_file = os.path.join(storage_folder, config["sea_file"])
+        if not overwrite_existing and os.path.exists(sea_file):
+            downlog._add_fileio(f"Skip download existing file {config['sea_file']}")
+        else:
+            _download_dataverse_file(access_url(config["sea_file"]), files[config["sea_file"]], sea_file)
+            downlog._add_fileio(f"Downloaded {config['sea_file']} of the {release}")
+            downlog.save()
 
     downlog.save()
     return downlog

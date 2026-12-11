@@ -6,7 +6,7 @@
 #       extension: .py
 #       format_name: light
 #       format_version: '1.5'
-#       jupytext_version: 1.19.6
+#       jupytext_version: 1.15.0
 #   kernelspec:
 #     display_name: Python 3 (ipykernel)
 #     language: python
@@ -95,9 +95,9 @@ exio_downlog_37 = pymrio.download_exiobase3(
 
 # WIOD is licensed under the [Creative Commons Attribution 4.0 International-license](http://creativecommons.org/licenses/by/4.0/). Thus you can remix, tweak, and build upon WIOD, even commercially, as long as you give credit to WIOD. Please cite [Timmer et al. 2015](http://doi.wiley.com/10.1111/roie.12178) when you use the database. You can find more information on the [WIOD webpage](https://www.rug.nl/ggdc/valuechain/wiod/).
 
-# The download function for WIOD processes the [2013 release of WIOD](https://doi.org/10.34894/XDTAUZ) (1995 - 2011), which is published on DataverseNL.
+# The download function ```download_wiod2013``` processes the [2013 release of WIOD](https://doi.org/10.34894/XDTAUZ) (1995 - 2011), which is published on DataverseNL.
 # The world input-output tables are distributed in one large archive (about 530 MB); the download function only fetches the tables of the requested years (about 31 MB per year) from this archive.
-# The environmental accounts cover the years 1995 - 2009.
+# The environmental accounts cover the years 1995 - 2009. The 2016 release is covered [below](#WIOD-2016-release).
 
 # To download, start with:
 
@@ -154,6 +154,18 @@ wiod_meta_res = pymrio.download_wiod2013(
 print(wiod_meta_res)
 
 # To catch all files, irrespective if present in the storage_folder or not pass ```overwrite_existing=True```
+
+# ### WIOD 2016 release
+
+# The [2016 release of WIOD](https://doi.org/10.34894/PJ2M1C) (2000 - 2014, 43 countries and the rest of the world, 56 sectors) does not include environmental extensions.
+# It can be downloaded with ```download_wiod2016```, which fetches the tables of the requested years (about 61 MB per year, in xlsb format) from the archive of all tables (about 920 MB) and the socio-economic accounts (pass ```sea=False``` to skip them):
+
+wiod16_meta = pymrio.download_wiod2016(
+    storage_folder="/tmp/mrios/autodownload/WIOD2016",
+    years=[2013, 2014],
+)
+
+# The downloaded tables can be parsed with ```pymrio.parse_wiod2016```, see [Handling WIOD](working_with_wiod.ipynb#The-WIOD-2016-release).
 
 # ## OECD download
 

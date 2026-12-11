@@ -36,6 +36,13 @@ Unreleased
   ``version`` (e.g. ``"3.9.6"``) or ``doi`` for a specific release. Downloads
   are verified against the published checksums, and missing files or existing
   files from another release raise a warning.
+* Add ``download_wiod2016`` and ``parse_wiod2016`` for the 2016 release of
+  WIOD (2000 - 2014, 43 countries and the rest of the world, 56 sectors) on
+  DataverseNL (doi:10.34894/PJ2M1C). The release has no environmental
+  extensions; the parser includes the value added and other factor inputs
+  and the employment data of the socio-economic accounts. As for the 2013
+  release, only the requested years are extracted from the archive of all
+  tables (#68).
 * Fix ``download_wiod2013``, which failed because www.wiod.org is offline.
   The WIOD 2013 release is now downloaded from DataverseNL
   (doi:10.34894/XDTAUZ). Only the requested years are extracted from the

@@ -37,6 +37,7 @@ This is currently implemented for EXIOBASE_ 3, WIOD_ and OECD_ICIO_
 
     download_exiobase3
     download_wiod2013
+    download_wiod2016
     download_oecd
 
 Raw data
@@ -50,6 +51,7 @@ Raw data
     parse_exiobase3
     generic_exiobase12_parser
     parse_wiod
+    parse_wiod2016
     parse_eora26
     parse_oecd
 

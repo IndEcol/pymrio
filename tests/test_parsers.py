@@ -328,6 +328,102 @@ def test_parse_wiod_uppercase_file_names(tmp_path):
     pdt.assert_frame_equal(ww_upper.SEA.F, ww_mock.SEA.F)
 
 
+WIOD2016_MOCK = Path(testpath) / "mock_mrios" / "wiod2016_mock"
+
+
+def test_parse_wiod2016():
+    """Parse the WIOD 2016 release tables and socio-economic accounts (GH #68)."""
+    with pytest.warns(pymrio.ParserWarning, match=r"SEA data missing for CHN \(EMPE, H_EMPE\)"):
+        ww_path = pymrio.parse_wiod2016(WIOD2016_MOCK, year=14)
+    with pytest.warns(pymrio.ParserWarning, match="SEA data missing"):
+        ww_file = pymrio.parse_wiod2016(WIOD2016_MOCK / "WIOT2014_Nov16_ROW.xlsx")
+    pdt.assert_frame_equal(ww_path.Z, ww_file.Z)
+    pdt.assert_frame_equal(ww_path.SEA.F, ww_file.SEA.F)
+
+    assert ww_path.meta.name == "WIOD"
+    assert ww_path.meta.version == "2016"
+    assert ww_path.meta.year == 2014
+    assert list(ww_path.get_regions()) == ["CHN", "DEU", "USA", "ROW"]
+    assert list(ww_path.get_sectors()) == ["A01", "C10-C12", "D35", "U"]
+    assert list(ww_path.get_Y_categories()) == ["CONS_h", "CONS_np", "CONS_g", "GFCF", "INVEN"]
+    assert list(ww_path.factor_inputs.F.index) == ["TXSP", "EXP_adj", "PURR", "PURNR", "VA", "IntTTM"]
+    assert (ww_path.unit.unit == "millions of US$").all()
+    assert list(ww_path.SEA.unit.unit) == ["thousand persons", "thousand persons", "mill hours"]
+
+    raw = pd.read_excel(WIOD2016_MOCK / "WIOT2014_Nov16_ROW.xlsx", header=None, engine="calamine")
+    ww_path.calc_all()
+    np.testing.assert_allclose(ww_path.x.indout.to_numpy(), raw.iloc[6:22, -1].astype(float))
+    assert ww_path.factor_inputs.D_cba.sum(axis=1).sum() == pytest.approx(ww_path.Y.to_numpy().sum())
+
+    sea = pd.read_excel(WIOD2016_MOCK / "Socio_Economic_Accounts.xlsx", sheet_name="DATA", engine="calamine")
+    sea_emp = sea[(sea.variable == "EMP") & (sea.country == "DEU")].set_index("code")[2014]
+    pdt.assert_series_equal(ww_path.SEA.F.loc["EMP", "DEU"], sea_emp, check_names=False)
+    assert (ww_path.SEA.F.loc[["EMPE", "H_EMPE"], "CHN"] == 0).all().all()
+    assert (ww_path.SEA.F.loc[:, "ROW"] == 0).all().all()
+    assert ww_path.SEA.D_cba.loc["EMP"].sum() == pytest.approx(ww_path.SEA.F.loc["EMP"].sum())
+
+
+@pytest.mark.filterwarnings("ignore:SEA data missing")
+def test_parse_wiod2016_names():
+    """Sectors and final demand categories can be labelled by codes, column numbers or names."""
+    ww_isic = pymrio.parse_wiod2016(WIOD2016_MOCK, year=2014)
+    ww_names = pymrio.parse_wiod2016(WIOD2016_MOCK, year=2014, names=("full", "c"))
+    ww_codes = pymrio.parse_wiod2016(WIOD2016_MOCK, year=2014, names="C_CODES")
+
+    assert ww_names.get_sectors()[2] == "Electricity, gas, steam and air conditioning supply"
+    assert list(ww_names.get_Y_categories()) == ["c5", "c6", "c7", "c8", "c9"]
+    assert list(ww_codes.get_sectors()) == ["c1", "c2", "c3", "c4"]
+    np.testing.assert_array_equal(ww_names.Z.to_numpy(), ww_isic.Z.to_numpy())
+    np.testing.assert_array_equal(ww_names.SEA.F.to_numpy(), ww_isic.SEA.F.to_numpy())
+    assert ww_names.SEA.F.columns.equals(ww_names.Z.columns)
+
+    with pytest.raises(ValueError, match="Unknown names"):
+        pymrio.parse_wiod2016(WIOD2016_MOCK, year=2014, names="nace")
+
+
+def test_parse_wiod2016_sea(tmp_path):
+    """The SEA file is optional and can be stored in a subfolder 'SEA'."""
+    shutil.copy(WIOD2016_MOCK / "WIOT2014_Nov16_ROW.xlsx", tmp_path)
+    with pytest.warns(pymrio.ParserWarning, match="SEA extension raw data file not found"):
+        ww_no_sea = pymrio.parse_wiod2016(tmp_path, year=2014)
+    assert list(ww_no_sea.get_extensions()) == ["factor_inputs"]
+
+    (tmp_path / "SEA").mkdir()
+    shutil.copy(WIOD2016_MOCK / "Socio_Economic_Accounts.xlsx", tmp_path / "SEA")
+    with pytest.warns(pymrio.ParserWarning, match="SEA data missing"):
+        ww_sea = pymrio.parse_wiod2016(tmp_path, year=2014)
+    assert list(ww_sea.get_extensions()) == ["factor_inputs", "SEA"]
+
+    (tmp_path / "WIOT2014_Nov16_ROW.xlsx").rename(tmp_path / "WIOT2012_Nov16_ROW.xlsx")
+    with pytest.warns(pymrio.ParserWarning, match="does not include data for the year 2012"):
+        ww_2012 = pymrio.parse_wiod2016(tmp_path, year=2012)
+    assert ww_2012.meta.year == 2012
+    assert list(ww_2012.get_extensions()) == ["factor_inputs"]
+
+
+def test_parse_wiod2016_errors(tmp_path):
+    """Missing years/files and tables of other releases raise a ParserError."""
+    with pytest.raises(pymrio.ParserError, match="No year specified"):
+        pymrio.parse_wiod2016(WIOD2016_MOCK)
+    with pytest.raises(pymrio.ParserError, match="Found 0 WIOD 2016 tables for the year 2010"):
+        pymrio.parse_wiod2016(WIOD2016_MOCK, year=2010)
+    with pytest.raises(pymrio.ParserError, match="not found"):
+        pymrio.parse_wiod2016(tmp_path / "WIOT2014_Nov16_ROW.xlsb")
+    with pytest.raises(pymrio.ParserError, match="not a WIOD 2016 table"):
+        pymrio.parse_wiod2016(Path(testpath) / "mock_mrios" / "wiod_mock" / "wiot09_row_sep12.xlsx")
+
+    raw = pd.read_excel(WIOD2016_MOCK / "WIOT2014_Nov16_ROW.xlsx", header=None, engine="calamine")
+    no_totals = raw.replace("TOT", "XXX")
+    no_totals.to_excel(tmp_path / "WIOT2014_no_totals.xlsx", header=False, index=False)
+    with pytest.raises(pymrio.ParserError, match="Totals not found"):
+        pymrio.parse_wiod2016(tmp_path / "WIOT2014_no_totals.xlsx")
+    asymmetric = raw.copy()
+    asymmetric.iloc[4, 5] = "DEU"
+    asymmetric.to_excel(tmp_path / "WIOT2014_asymmetric.xlsx", header=False, index=False)
+    with pytest.raises(pymrio.ParserError, match="not symmetric"):
+        pymrio.parse_wiod2016(tmp_path / "WIOT2014_asymmetric.xlsx")
+
+
 def test_oecd_2016_discrepancy_removed():
     """The OECD 2016 discrepancy column is removed, so the system can be aggregated."""
     oecd_file = os.path.join(testpath, "mock_mrios", "oecd_mock", "ICIO2016_2003.csv")

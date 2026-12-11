@@ -20,6 +20,8 @@
 
 # %% [markdown]
 # The WIOD 2013 release is available on DataverseNL (https://doi.org/10.34894/XDTAUZ). You can download these files with the pymrio automatic downloader as described at [WIOD download](autodownload.ipynb#WIOD-download).
+#
+# The more recent [2016 release](https://doi.org/10.34894/PJ2M1C) does not include environmental extensions and has its own downloader and parser, see [the WIOD 2016 release](#The-WIOD-2016-release) below.
 
 # %% [markdown]
 # In the most simple case you get the full WIOD database with:
@@ -105,3 +107,38 @@ wiod2007_full.Y.head()
 
 # %% [markdown]
 # Multiple years can be passed by running the parser in a for loop.
+
+# %% [markdown]
+# ## The WIOD 2016 release
+
+# %% [markdown]
+# The 2016 release of WIOD covers the years 2000 - 2014 with 43 countries and the rest of the world (ROW) and 56 sectors, but does not include environmental extensions. Download the tables of the years you need and the socio-economic accounts (SEA) with:
+
+# %%
+wiod16_storage = "/tmp/mrios/WIOD2016"
+wiod16_meta = pymrio.download_wiod2016(storage_folder=wiod16_storage, years=[2014])
+
+# %% [markdown]
+# and parse a year with ```parse_wiod2016```:
+
+# %%
+wiod2014 = pymrio.parse_wiod2016(path=wiod16_storage, year=2014)
+
+# %% [markdown]
+# The rows below the interindustry flows (taxes less subsidies on products, value added, international transport margins, ...) are included in the extension ```factor_inputs```:
+
+# %%
+wiod2014.factor_inputs.F
+
+# %% [markdown]
+# If the socio-economic accounts are present (in the folder of the table or in a subfolder 'SEA'), the employment data (persons engaged EMP, employees EMPE, and hours worked by employees H_EMPE) is included as extension ```SEA```. The SEA do not cover the rest of the world, and the 2016 release lacks the number of employees and their hours for China. These values are set to 0 (with a warning).
+
+# %%
+wiod2014.SEA.F
+
+# %% [markdown]
+# By default, sectors and final demand categories are labelled with their codes (e.g. 'A01' and 'CONS_h'). Pass ```names='c_codes'``` for the WIOD column numbers or ```names='full'``` for the full names, or a tuple to set the labels of the sectors and the final demand categories separately:
+
+# %%
+wiod2014_full = pymrio.parse_wiod2016(path=wiod16_storage, year=2014, names=("full", "isic"))
+wiod2014_full.get_sectors()

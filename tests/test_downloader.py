@@ -329,10 +329,11 @@ _DATAVERSE_STORE = "https://objectstore.example.org/"
 
 
 class _FakeDataverse:
-    """Serve the WIOD 2013 Dataverse dataset from memory, including range requests."""
+    """Serve a WIOD Dataverse dataset from memory, including range requests."""
 
-    def __init__(self, files):
-        self.api = iodownloader.WIOD2013_CONFIG["dataverse_api"]
+    def __init__(self, files, config=iodownloader.WIOD2013_CONFIG):
+        self.api = config["dataverse_api"]
+        self.doi = config["doi"]
         self.files = dict(files)
         self.ids = {name: 1000 + nr for nr, name in enumerate(self.files)}
         self.checksums = {name: hashlib.sha1(content).hexdigest() for name, content in self.files.items()}
@@ -343,7 +344,7 @@ class _FakeDataverse:
         self.requests += 1
         headers = headers or {}
         if url == f"{self.api}/datasets/:persistentId/versions/:latest-published":
-            assert params == {"persistentId": iodownloader.WIOD2013_CONFIG["doi"]}
+            assert params == {"persistentId": self.doi}
             datafiles = [
                 {
                     "dataFile": {
@@ -482,6 +483,67 @@ def test_download_wiod2013_corrupted_files(tmp_path, dataverse):
         iodownloader.download_wiod2013(tmp_path, years=[2009], satellites=[])
 
     assert {ff.name for ff in tmp_path.iterdir()} <= {"download_log.json"}
+
+
+_WIOT2016_CONTENT = {year: os.urandom(100_000) for year in ("2013", "2014")}
+_SEA2016_CONTENT = b"sea 2016 data" * 100
+
+
+@pytest.fixture
+def dataverse2016(monkeypatch):
+    """Replace network access of the WIOD 2016 downloader by a fake Dataverse."""
+    files = {
+        "WIOTS_in_EXCEL.zip": _zip_bytes(
+            {f"WIOT{year}_Nov16_ROW.xlsb": content for year, content in _WIOT2016_CONTENT.items()},
+            compression=zipfile.ZIP_STORED,
+        ),
+        "Socio_Economic_Accounts.xlsx": _SEA2016_CONTENT,
+        "WIOTS_in_R.zip": b"not requested",
+    }
+    fake = _FakeDataverse(files, config=iodownloader.WIOD2016_CONFIG)
+    monkeypatch.setattr(iodownloader.requests, "get", fake.get)
+    monkeypatch.setattr(iodownloader, "_RANGE_BUFFER_SIZE", 8 * 1024)
+    return fake
+
+
+def test_download_wiod2016(tmp_path, dataverse2016):
+    """Only the requested years are extracted from the WIOD 2016 archive (GH #68)."""
+    log = iodownloader.download_wiod2016(tmp_path, years=[14])
+
+    assert {ff.name for ff in tmp_path.iterdir()} == {
+        "WIOT2014_Nov16_ROW.xlsb",
+        "Socio_Economic_Accounts.xlsx",
+        "download_log.json",
+    }
+    assert (tmp_path / "WIOT2014_Nov16_ROW.xlsb").read_bytes() == _WIOT2016_CONTENT["2014"]
+    assert (tmp_path / "Socio_Economic_Accounts.xlsx").read_bytes() == _SEA2016_CONTENT
+    assert dataverse2016.bytes_sent["WIOTS_in_EXCEL.zip"] < 0.75 * len(dataverse2016.files["WIOTS_in_EXCEL.zip"])
+    assert dataverse2016.bytes_sent["WIOTS_in_R.zip"] == 0
+    assert "doi:10.34894/PJ2M1C, version 2.1" in log.version
+
+
+def test_download_wiod2016_all_existing_and_missing(tmp_path, dataverse2016):
+    """All years by default, existing files are kept, missing years warn."""
+    iodownloader.download_wiod2016(tmp_path, sea=False)
+    assert {ff.name for ff in tmp_path.iterdir()} == {
+        "WIOT2013_Nov16_ROW.xlsb",
+        "WIOT2014_Nov16_ROW.xlsb",
+        "download_log.json",
+    }
+
+    (tmp_path / "WIOT2013_Nov16_ROW.xlsb").write_bytes(b"local")
+    with pytest.warns(UserWarning, match="No WIOD table for the year 1999"):
+        iodownloader.download_wiod2016(tmp_path, years=[2013, 1999], sea=False)
+    assert (tmp_path / "WIOT2013_Nov16_ROW.xlsb").read_bytes() == b"local"
+
+    iodownloader.download_wiod2016(tmp_path, years="2013", overwrite_existing=True)
+    assert (tmp_path / "WIOT2013_Nov16_ROW.xlsb").read_bytes() == _WIOT2016_CONTENT["2013"]
+    assert (tmp_path / "Socio_Economic_Accounts.xlsx").read_bytes() == _SEA2016_CONTENT
+
+    dataverse2016.files["Socio_Economic_Accounts.xlsx"] = b"corrupted"
+    with pytest.raises(OSError, match="Checksum mismatch"):
+        iodownloader.download_wiod2016(tmp_path, years=[], overwrite_existing=True)
+    assert (tmp_path / "Socio_Economic_Accounts.xlsx").read_bytes() == _SEA2016_CONTENT
 
 
 def test_http_range_reader_requires_range_support(monkeypatch):
