@@ -1075,12 +1075,7 @@ class Extension(_BaseSystem):
                 logging.debug(f"{self.name} - M calculated based on L")
             else:
                 try:
-                    self.M = recalc_M(
-                        self.S,
-                        self.D_cba,
-                        Y=Y_agg,
-                        nr_sectors=self.get_sectors().size,
-                    )
+                    self.M = recalc_M(self.S, self.D_cba, Y=Y_agg)
                     logging.debug(f"{self.name} - M calculated based on D_cba and Y")
                 except Exception as ex:
                     logging.debug(f"Recalculation of M not possible - cause: {ex}")

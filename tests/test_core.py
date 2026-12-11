@@ -1336,6 +1336,18 @@ def test_reset_to_coefficients(fix_testmrio):
     assert tt.emissions.F is None
 
 
+def test_calc_system_recalc_M_from_D_cba(fix_testmrio):
+    """Without L, calc_system recalculates M from the footprints D_cba."""
+    tt = fix_testmrio.testmrio
+    tt.calc_all()
+    M_ref = tt.emissions.M.copy()
+
+    tt.emissions.M = None
+    tt.emissions.calc_system(x=tt.x, Y=tt.Y, L=None)
+
+    pdt.assert_frame_equal(tt.emissions.M, M_ref)
+
+
 def test_find(fix_testmrio):
     """Test finding things."""
     tt = fix_testmrio.testmrio
