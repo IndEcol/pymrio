@@ -727,7 +727,10 @@ def calc_gross_trade(Z: pd.DataFrame, Y: pd.DataFrame) -> typing.NamedTuple(
     Z_trade_agg = Z_trade_blocks.T.groupby(level=level_spec_Z, sort=False).agg("sum").T
     Y_trade_agg = Y_trade_blocks.T.groupby(level=level_spec_Y, sort=False).agg("sum").T
 
-    x_bilat = Z_trade_agg + Y_trade_agg
+    # Y can cover only some of the regions in Z (or extra pseudo-regions):
+    # align on all regions, keeping the order of Z, before adding.
+    regions = Z_trade_agg.columns.append(Y_trade_agg.columns.difference(Z_trade_agg.columns, sort=False))
+    x_bilat = Z_trade_agg.reindex(columns=regions, fill_value=0) + Y_trade_agg.reindex(columns=regions, fill_value=0)
 
     level_spec_x = "sector" if "sector" in x_bilat.index.names else 1
     gross_imports = pd.DataFrame(

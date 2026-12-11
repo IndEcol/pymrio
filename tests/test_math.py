@@ -929,3 +929,18 @@ def test_calc_all_with_region_subset_in_Y():
         check_exact=False,
         rtol=1e-10,
     )
+
+
+def test_calc_gross_trade_with_region_subset_in_Y():
+    """Y covering only some regions gives the same flows as Y with zero demand elsewhere."""
+    io = pymrio.load_test()
+    Y_sub = io.Y.loc[:, ["reg2", "reg3"]]
+    Y_zero = io.Y.copy()
+    Y_zero.loc[:, ~Y_zero.columns.get_level_values("region").isin(["reg2", "reg3"])] = 0
+
+    sub = calc_gross_trade(io.Z, Y_sub)
+    full = calc_gross_trade(io.Z, Y_zero)
+
+    assert not sub.bilat_flows.isna().any().any()
+    pdt.assert_frame_equal(sub.bilat_flows, full.bilat_flows)
+    pdt.assert_frame_equal(sub.totals, full.totals)
