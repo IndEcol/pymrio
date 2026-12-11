@@ -1322,7 +1322,7 @@ class Extension(_BaseSystem):
         format : string, optional
             file format of the report:
             'rst'(default), 'html', 'latex', ...
-            except for rst all depend on the module docutils (all writer_name
+            except for rst all depend on the module docutils (all writer names
             from docutils can be used as format)
         ffname : string, optional
             root file name (without extension, per_capita or per_region will be
@@ -1435,6 +1435,7 @@ class Extension(_BaseSystem):
             if format != "rst":
                 try:
                     import docutils.core as dc
+                    from docutils.writers import get_writer_class
 
                     if format == "tex":
                         format = "latex"
@@ -1442,7 +1443,7 @@ class Extension(_BaseSystem):
                         warnings.filterwarnings("ignore", category=DeprecationWarning)
                         fin_txt = dc.publish_string(
                             fin_txt,
-                            writer_name=format,
+                            writer=get_writer_class(format)(),
                             settings_overrides={"output_encoding": "unicode"},
                         )
 
@@ -2462,7 +2463,7 @@ class IOSystem(_BaseSystem):
         format : string, optional
             file format of the report:
             'rst'(default), 'html', 'latex', ...
-            except for rst all depend on the module docutils (all writer_name
+            except for rst all depend on the module docutils (all writer names
             from docutils can be used as format)
         ffname : string, optional
             root file name (without extension, per_capita or per_region will be

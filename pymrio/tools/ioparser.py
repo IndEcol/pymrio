@@ -3,6 +3,7 @@
 KST 20140903
 """
 
+import contextlib
 import glob
 import itertools
 import logging
@@ -557,16 +558,16 @@ def parse_exiobase2(path, charact=True, popvector="exio2"):
             if len(charac_files) == 0:
                 raise ParserError(f"No characcterisation file found in {path}")
             if _content.iszip:
+                charac_data = {}
                 with zipfile.ZipFile(path, "r") as zz:
-                    charac_data = {
-                        Qname: pd.read_excel(
-                            zz.open(charac_files[0]),
-                            sheet_name=Qname,
-                            skiprows=list(range(0, Q_head_row[Qname])),
-                            header=None,
-                        )
-                        for Qname in Qsheets
-                    }
+                    for Qname in Qsheets:
+                        with zz.open(charac_files[0]) as charac_file:
+                            charac_data[Qname] = pd.read_excel(
+                                charac_file,
+                                sheet_name=Qname,
+                                skiprows=list(range(0, Q_head_row[Qname])),
+                                header=None,
+                            )
 
             else:
                 charac_data = {
@@ -1203,6 +1204,25 @@ def parse_wiod(path, year=None, names=("isic", "c_codes"), popvector=None):
     return wiod
 
 
+def _read_wiod_env_sheet(pf_env, pff_read, year):
+    """Read the sheet for year from a WIOD environmental account workbook.
+
+    pf_env is either a folder or a zip archive containing the workbook
+    pff_read. Returns None if the workbook has no sheet for year.
+    All opened files are closed again.
+    """
+    with contextlib.ExitStack() as stack:
+        if pf_env.endswith(".zip"):
+            rf_zip = stack.enter_context(zipfile.ZipFile(pf_env))
+            source = stack.enter_context(rf_zip.open(pff_read))
+        else:
+            source = os.path.join(pf_env, pff_read)
+        ff_excel = stack.enter_context(pd.ExcelFile(source))
+        if str(year) not in ff_excel.sheet_names:
+            return None
+        return pd.read_excel(ff_excel, sheet_name=str(year), index_col=None, header=0)
+
+
 def __get_WIOD_env_extension(root_path, year, ll_co, para):
     """Parse the wiod environmental extension.
 
@@ -1255,8 +1275,8 @@ def __get_WIOD_env_extension(root_path, year, ll_co, para):
     pf_env = os.path.join(root_path, ll_root_content[0])
 
     if pf_env.endswith(".zip"):
-        rf_zip = zipfile.ZipFile(pf_env)
-        ll_env_content = [ff for ff in rf_zip.namelist() if ff.endswith(para["ext"])]
+        with zipfile.ZipFile(pf_env) as rf_zip:
+            ll_env_content = [ff for ff in rf_zip.namelist() if ff.endswith(para["ext"])]
     else:
         ll_env_content = [ff for ff in os.listdir(pf_env) if ff.endswith(para["ext"])]
 
@@ -1277,13 +1297,8 @@ def __get_WIOD_env_extension(root_path, year, ll_co, para):
 
         pff_read = ll_pff_read[0]
 
-        if pf_env.endswith(".zip"):
-            ff_excel = pd.ExcelFile(rf_zip.open(pff_read))
-        else:
-            ff_excel = pd.ExcelFile(os.path.join(pf_env, pff_read))
-        if str(year) in ff_excel.sheet_names:
-            df_env = ff_excel.parse(sheet_name=str(year), index_col=None, header=0)
-        else:
+        df_env = _read_wiod_env_sheet(pf_env, pff_read, year)
+        if df_env is None:
             warnings.warn(
                 "Extension {} does not includedata for the year {} - Extension not included".format(
                     para["start"], year
@@ -1344,9 +1359,6 @@ def __get_WIOD_env_extension(root_path, year, ll_co, para):
 
     df_unit.columns.names = ["unit"]
     df_unit.index.names = ["stressor"]
-
-    if pf_env.endswith(".zip"):
-        rf_zip.close()
 
     return {"F": df_F, "F_Y": df_F_Y, "unit": df_unit}
 

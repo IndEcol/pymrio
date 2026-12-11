@@ -531,11 +531,8 @@ def test_convert_rename_spread_index():
         data=[
             ["em1", "emission1", "to_air", "to_air (unspecified)"],
             ["em2", "emission2", "to_air", "to_air (specified)"],
-            [
-                "em3",
-                "emission3",
-                "to_water",
-            ],
+            # missing class2 entry, explicitly NaN (pandas 4 rejects ragged rows)
+            ["em3", "emission3", "to_water", np.nan],
         ],
     )
 
