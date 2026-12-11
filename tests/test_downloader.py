@@ -192,6 +192,7 @@ def test_download_exiobase3_checksums(tmp_path, zenodo):
 
 _EORA_EMAIL = "eora.user@example.org"
 _EORA_PASSWORD = "s3cret-Pa55word"
+_ignore_eora_deprecation = pytest.mark.filterwarnings("ignore:download_eora26 is deprecated:FutureWarning")
 
 
 class _FakeEora:
@@ -224,6 +225,7 @@ def eora(monkeypatch):
     return fake
 
 
+@_ignore_eora_deprecation
 def test_download_eora26_credentials_not_logged(tmp_path, eora):
     """Eora credentials reach the server but never the download log (#31)."""
     iodownloader.download_eora26(tmp_path, email=_EORA_EMAIL, password=_EORA_PASSWORD, years=2016)
@@ -241,6 +243,7 @@ def test_download_eora26_credentials_not_logged(tmp_path, eora):
     assert _EORA_EMAIL not in log
 
 
+@_ignore_eora_deprecation
 @pytest.mark.parametrize(
     ("prices", "expected"),
     [
@@ -258,6 +261,7 @@ def test_download_eora26_prices(tmp_path, eora, prices, expected):
     assert set(os.listdir(tmp_path)) == {*expected, "indices.zip", "download_log.json"}
 
 
+@_ignore_eora_deprecation
 @pytest.mark.parametrize("prices", ["xx", ["bp", "purchaser"], []])
 def test_download_eora26_invalid_prices(tmp_path, eora, prices):
     """Unknown price systems raise before anything is requested."""
@@ -267,6 +271,19 @@ def test_download_eora26_invalid_prices(tmp_path, eora, prices):
     assert eora.requests == []
 
 
+def test_download_eora26_deprecated(tmp_path, eora):
+    """download_eora26 warns that Eora support is deprecated (#186)."""
+    with (
+        pytest.warns(FutureWarning, match=r"download_eora26 is deprecated.*issues/186") as record,
+        pytest.raises(ValueError, match="prices must be"),
+    ):
+        iodownloader.download_eora26(tmp_path, email=_EORA_EMAIL, password=_EORA_PASSWORD, prices="xx")
+
+    assert record[0].filename == __file__
+    assert eora.requests == []
+
+
+@_ignore_eora_deprecation
 def test_download_eora26_credentials_not_in_http_error(tmp_path, eora):
     """A failed Eora download reports the url without the credentials (#31)."""
     eora.status_code = 403
@@ -277,6 +294,7 @@ def test_download_eora26_credentials_not_in_http_error(tmp_path, eora):
     assert _EORA_EMAIL not in str(error.value)
 
 
+@_ignore_eora_deprecation
 def test_download_eora26_credentials_not_in_connection_error(tmp_path, eora, monkeypatch):
     """A connection error reports the url without the credentials (#31)."""
 

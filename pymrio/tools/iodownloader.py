@@ -11,7 +11,7 @@ from collections import namedtuple
 
 import requests
 
-from pymrio.core.constants import GLORIA_URLS
+from pymrio.core.constants import EORA_DEPRECATION_MESSAGE, GLORIA_URLS
 from pymrio.tools.iometadata import MRIOMetaData
 from pymrio.tools.ioutil import filename_from_url, ssl_fix
 
@@ -449,6 +449,11 @@ def download_wiod2013(
 def download_eora26(storage_folder, email, password, years=None, prices="bp", overwrite_existing=False):
     """Download eora26 mrios (registration required).
 
+    .. deprecated:: 0.8.0
+        Eora support is deprecated and will be removed in a future release.
+        Eora is not an open database, see
+        https://github.com/IndEcol/pymrio/issues/186.
+
     To use this function you have to have an Eora account,
     New account registration can be done through https://worldmrio.com/login.jsp
 
@@ -475,6 +480,8 @@ def download_eora26(storage_folder, email, password, years=None, prices="bp", ov
         the storage folder (default). Set to True to replace
         files.
     """
+    warnings.warn(EORA_DEPRECATION_MESSAGE.format(func="download_eora26"), FutureWarning, stacklevel=2)
+
     if type(prices) is str:
         prices = [prices]
     prices = list(prices)

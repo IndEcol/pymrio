@@ -8,6 +8,13 @@ Unreleased
 * Drop support for Python 3.9 (end of life); pymrio now requires Python 3.10
   or newer. Tests run on Python 3.10 to 3.15, and on the upcoming 3.16
   release as a non-blocking check.
+* Deprecate the Eora support: ``download_eora26`` and ``parse_eora26`` now
+  emit a ``FutureWarning`` and will be removed in a future release. Eora is
+  not an open database (Eora26 requires registration and the new Eora system a
+  paid subscription), so pymrio will not maintain Eora support or add support
+  for the new Eora system. We welcome contributions from anyone with access to
+  Eora who would like to maintain or extend it (#186). The Eora26 tutorial
+  notebook has been removed.
 * Add structural path analysis with ``calc_spa`` and ``IOSystem.calc_spa``.
   ``SPAResult`` exposes ranked production paths, exact tier totals, and
   per-consumer footprint and residual accounting. Signed inputs, bounded

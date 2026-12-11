@@ -90,7 +90,6 @@ exio_downlog_37 = pymrio.download_exiobase3(
 # ```overwrite_existing=True``` to replace them, or store each version in its
 # own folder.
 
-
 # ## WIOD download
 
 
@@ -225,49 +224,11 @@ log_2021 = pymrio.download_oecd(storage_folder=oecd_folder_v2021, years=[2003, 2
 
 print(log_2021)
 
-# ## Eora26 download
+# ## Eora26 download (deprecated)
 
-# Eora26 provides a simplified, symmetric version of the full Eora database.
-#
-# Downloading the Eora data requires registration through the [Eora website (worldmrio)](http://www.worldmrio.com) .
-# Currently (August 2023), open Eora26 data are only offered for the years 1990 - 2016.
-#
-# Therefore, you have to have the Eora account email and password in advance to use the downloader.
-
-# Setup the download with
-
-# + jupyter={"outputs_hidden": true}
-import pymrio
-
-eora_folder = "/tmp/mrios/eora26"
-# -
-
-# Start the download with (passing the email and password of the eora account)
-# If you pass invalid email or password, you get a prompt about that and asked to enter them again, otherwise the function will download the data (this can take some minutes)
-#
-# This will download all available years 1990 - 2016
-
-eora_log = pymrio.download_eora26(
-    storage_folder=eora_folder,
-    email="<Your Eora account email>",
-    password="<Your Eora account password>",
-)
-
-# + jupyter={"outputs_hidden": false}
-print(eora_log)
-# -
-
-# As in the case of the WIOD downloader, you can restrict the
-#
-# 1) years to download by passing ```years=[list of int or str - 4 digits]```
-#
-# 2) price systems to download by passing ```prices```: ```"bp"``` for basic prices (default), ```"pp"``` for purchaser prices, or ```["bp", "pp"]``` for both
-#
-# 3) force the overwriting of existing files by passing ```overwrite_existing=True```
-#
-# Satellite accounts, however, can not be restricted since they are included in one file.
-#
-# Basic prices are recommended for environmentally extended IO analysis; purchaser prices are typically used together with household expenditure surveys. Parse the purchaser price tables with ```pymrio.parse_eora26(path, year, price="pp")```.
+# The Eora26 downloader ```pymrio.download_eora26``` and parser ```pymrio.parse_eora26``` are deprecated and will be removed in a future pymrio release.
+# Eora is not an open database: access requires registration or a paid subscription.
+# Contributions from Eora users who want to maintain Eora support are welcome, see [issue #186](https://github.com/IndEcol/pymrio/issues/186).
 
 # ## EXIOBASE download (previous version 1 and 2)
 
@@ -278,7 +239,7 @@ print(eora_log)
 
 # The Global Resource Input Output Assessment (GLORIA) database are available to download through a dropbox folder [GLORIA database.](https://www.dropbox.com/sh/o4fxq94n7grvdbk/AABhKvEVx0UuMvz4dQ4NlWC8a?d) There is no specific licence given for the this database.
 #
-# Currently (as per April 2023), there are four available versions 53, 54, 55, and 57 (Release 056 was only
+# Currently (as per May 2024), there are five available versions 53, 54, 55, 57 and 59 (Release 056 was only
 # distributed to a limited number of users for feedback).
 #
 
@@ -301,6 +262,8 @@ gloria_log_2014 = pymrio.download_gloria(storage_folder=gloria_folder)
 
 print(gloria_log_2014)
 
-# By default the function downloads all years for the final release (57 as per April 2023), but the year and version can be specified by passing them to the function
+# By default the function downloads all years for the final release (59 as per May 2024), but the year and version can be specified by passing them to the function
 
 gloria_log_v053_2012 = pymrio.download_gloria(gloria_folder, year=2012, version=53)
+
+

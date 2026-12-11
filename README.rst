@@ -30,7 +30,7 @@ What is it
 
 Pymrio is an open source tool for analysing global environmentally extended multi-regional input-output tables (EE MRIOs). 
 Pymrio aims to provide a high-level abstraction layer for global EE MRIO databases in order to simplify common EE MRIO data tasks. 
-Pymrio includes automatic download functions and parsers for available EE MRIO databases like EXIOBASE_, WIOD_ and EORA26_. 
+Pymrio includes automatic download functions and parsers for available EE MRIO databases like EXIOBASE_, WIOD_ and OECD_. 
 It automatically checks parsed EE MRIOs for missing data necessary for calculating standard EE MRIO accounts (such as footprint, territorial, impacts embodied in trade) and calculates all missing tables. 
 Various data report and visualization methods help to explore the dataset by comparing the different accounts across countries. 
 
@@ -153,7 +153,7 @@ See the documentation_ , tutorials_ and  `Stadler 2021`_ for further examples.
 Tutorials
 =========
 
-The documentation_ includes information about how to use pymrio for automatic downloading_ and parsing_ of the EE MRIOs EXIOBASE_, WIOD_, OECD_ and EORA26_ as well as tutorials_ for the handling, aggregating and analysis of these databases. 
+The documentation_ includes information about how to use pymrio for automatic downloading_ and parsing_ of the EE MRIOs EXIOBASE_, WIOD_ and OECD_ as well as tutorials_ for the handling, aggregating and analysis of these databases. 
 
 Citation
 ========
@@ -192,5 +192,4 @@ You can follow me on twitter_ to get the latest news about all my open-source an
 .. _EXIOBASE: http://www.exiobase.eu/
 .. _WIOD: http://www.wiod.org/home
 .. _OECD: https://www.oecd.org/sti/ind/inter-country-input-output-tables.htm
-.. _EORA26: http://www.worldmrio.com/simplified/
 

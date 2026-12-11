@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 # Constants and global variables
-from pymrio.core.constants import DEFAULT_FILE_NAMES, PYMRIO_PATH
+from pymrio.core.constants import DEFAULT_FILE_NAMES, EORA_DEPRECATION_MESSAGE, PYMRIO_PATH
 from pymrio.core.fileio import load_all
 from pymrio.core.mriosystem import Extension, IOSystem
 from pymrio.tools.iometadata import MRIOMetaData
@@ -1640,6 +1640,11 @@ def parse_oecd(path, year=None):
 def parse_eora26(path, year=None, price="bp", country_names="eora"):
     """Parse the Eora26 database.
 
+    .. deprecated:: 0.8.0
+        Eora support is deprecated and will be removed in a future release.
+        Eora is not an open database, see
+        https://github.com/IndEcol/pymrio/issues/186.
+
     Note
     ----
     This parser deletes the statistical discrepancy columns from
@@ -1680,6 +1685,8 @@ def parse_eora26(path, year=None, price="bp", country_names="eora"):
 
 
     """
+    warnings.warn(EORA_DEPRECATION_MESSAGE.format(func="parse_eora26"), FutureWarning, stacklevel=2)
+
     path = os.path.abspath(os.path.normpath(str(path)))
 
     if country_names[0].lower() == "e":

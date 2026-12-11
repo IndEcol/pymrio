@@ -376,8 +376,10 @@ def test_parse_eora26(fix_testmrio_calc):
 
     test_mrio = fix_testmrio_calc.testmrio
 
-    eora_short = pymrio.parse_eora26(eora_mockpath, year=2010)
-    eora_full = pymrio.parse_eora26(eora_mockpath, year=2010, country_names="full")
+    with pytest.warns(FutureWarning, match=r"parse_eora26 is deprecated.*issues/186"):
+        eora_short = pymrio.parse_eora26(eora_mockpath, year=2010)
+    with pytest.warns(FutureWarning, match="parse_eora26 is deprecated"):
+        eora_full = pymrio.parse_eora26(eora_mockpath, year=2010, country_names="full")
 
     for eora in (eora_short, eora_full):
         assert (eora.unit["unit"] == "000 USD").all()
@@ -390,7 +392,7 @@ def test_parse_eora26(fix_testmrio_calc):
     assert eora_short.get_regions()[0] == "reg1"
     assert eora_full.get_regions()[0] == "Region 1"
 
-    with pytest.raises(pymrio.ParserError):
+    with pytest.raises(pymrio.ParserError), pytest.warns(FutureWarning, match="parse_eora26 is deprecated"):
         _ = pymrio.parse_eora26(eora_mockpath, year=2010, country_names="bogus")
 
 

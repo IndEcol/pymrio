@@ -2,7 +2,7 @@
 
 ## Project Overview
 - Pymrio is a Python package for Multi-Regional Input-Output (MRIO) analysis, focused on environmentally extended MRIO tables.
-- It provides high-level abstractions for global environmentally extended MRIO databases such as EXIOBASE, WIOD, EORA26, and OECD data.
+- It provides high-level abstractions for global environmentally extended MRIO databases such as EXIOBASE, WIOD, GLORIA, and OECD data.
 
 ## Project Structure & Module Organization
 - Core package lives in `pymrio/` (`core/` for IO system logic, `tools/` for helpers, `mrio_models/` for bundled classifications).

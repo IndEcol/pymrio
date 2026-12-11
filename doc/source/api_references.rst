@@ -24,14 +24,13 @@ Download MRIO databases
 ===========================
 
 Download publicly EE MRIO databases from the web.
-This is currently implemented for the WIOD_ and OECD_ICIO_ database
-(EXIOBASE_ and EORA26_ require registration before downloading).
+This is currently implemented for EXIOBASE_ 3, WIOD_, OECD_ICIO_ and GLORIA
+(EXIOBASE_ versions 1 and 2 require registration before downloading).
 
 
 .. _EXIOBASE: http://www.exiobase.eu/
 .. _WIOD: http://www.wiod.org/home
 .. _OECD_ICIO: https://www.oecd.org/sti/ind/inter-country-input-output-tables.htm
-.. _EORA26: http://www.worldmrio.com/simplified/
 
 .. autosummary::
     :toctree: api_doc/
