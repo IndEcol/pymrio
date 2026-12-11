@@ -44,3 +44,6 @@ uv.lock
 /.venv/
 /example/
 
+
+# pytest --debug output
+pytestdebug.log
