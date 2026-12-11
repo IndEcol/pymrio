@@ -456,15 +456,15 @@ def parse_exiobase2(path, charact=True, popvector="exio2"):
     ----------
     path : string or pathlib.Path
         Path to the EXIOBASE source files
-    charact : string or boolean, optional
+    charact : string, pathlib.Path or boolean, optional
         Filename with path to the characterisation matrices for the extensions
         (xls). This is provided together with the EXIOBASE system and given as
         a xls file. The four sheets  Q_factorinputs, Q_emission, Q_materials
         and Q_resources are read and used to generate one new extensions with
         the impacts.
         If set to True, the characterisation file found in path is used (
-        can be in the zip or extracted). If a string, it is assumed that
-        it points to valid characterisation file. If False or None, no
+        can be in the zip or extracted). If a string or pathlib.Path, it is
+        assumed that it points to valid characterisation file. If False or None, no
         characterisation file will be used.
     popvector : string or pd.DataFrame, optional
         The population vector for the countries.  This can be given as
@@ -538,7 +538,7 @@ def parse_exiobase2(path, charact=True, popvector="exio2"):
         Q_head_col_rowunit["Q_resources"] = 1
         Q_head_col_rowunit["Q_materials"] = 1
 
-        if charact is str:
+        if isinstance(charact, (str, os.PathLike)):
             charac_data = {
                 Qname: pd.read_excel(
                     charact,

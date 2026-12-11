@@ -4,8 +4,10 @@ import os
 import sys
 import warnings
 import zipfile
+from pathlib import Path
 
 import numpy as np
+import openpyxl
 import pandas as pd
 import pandas.testing as pdt
 import pytest
@@ -85,6 +87,61 @@ def test_parse_exio2(fix_testmrio_calc):
 
     with pytest.raises(pymrio.ParserError):
         _ = pymrio.parse_exiobase2("foo.zip")
+
+
+EXIO2_MOCK_ZIP = os.path.join(
+    testpath,
+    "mock_mrios",
+    "exio2_mock",
+    "mrIOT_PxP_ita_coefficient_version2.2.2.zip",
+)
+EXIO2_MOCK_CHARACT = "characterisation_mock_version2.2.2.xlsx"
+
+
+def _extract_exio2_mock_charact(target_dir):
+    """Extract the characterisation file of the EXIOBASE 2 mock to target_dir."""
+    with zipfile.ZipFile(EXIO2_MOCK_ZIP, "r") as zz:
+        return Path(zz.extract(EXIO2_MOCK_CHARACT, path=target_dir))
+
+
+def test_parse_exio2_charact_missing_file_raises(tmp_path):
+    """A charact path pointing to a nonexistent file must not be ignored."""
+    with pytest.raises(FileNotFoundError):
+        pymrio.parse_exiobase2(EXIO2_MOCK_ZIP, charact=str(tmp_path / "no_charact.xlsx"), popvector=None)
+
+
+@pytest.mark.parametrize("as_type", [str, Path])
+def test_parse_exio2_charact_external_file_matches_zip(tmp_path, as_type):
+    """An external characterisation file gives the same impacts as the one in the zip."""
+    charact_file = _extract_exio2_mock_charact(tmp_path)
+
+    exio2_zip = pymrio.parse_exiobase2(EXIO2_MOCK_ZIP, charact=True, popvector=None)
+    exio2_ext = pymrio.parse_exiobase2(EXIO2_MOCK_ZIP, charact=as_type(charact_file), popvector=None)
+
+    pdt.assert_frame_equal(exio2_ext.impact.S, exio2_zip.impact.S)
+    pdt.assert_frame_equal(exio2_ext.impact.F_Y, exio2_zip.impact.F_Y)
+
+
+def test_parse_exio2_charact_external_file_is_used(tmp_path):
+    """Changes in an external characterisation file show up in the impacts."""
+    charact_file = _extract_exio2_mock_charact(tmp_path)
+    wb = openpyxl.load_workbook(charact_file)
+    # Q_factorinputs: row 3 holds the 'Value Added' factor, column C the data
+    assert wb["Q_factorinputs"]["C3"].value == 1
+    wb["Q_factorinputs"]["C3"] = 2
+    wb.save(charact_file)
+
+    exio2_zip = pymrio.parse_exiobase2(EXIO2_MOCK_ZIP, charact=True, popvector=None)
+    exio2_ext = pymrio.parse_exiobase2(EXIO2_MOCK_ZIP, charact=charact_file, popvector=None)
+
+    pdt.assert_series_equal(
+        exio2_ext.impact.S.loc["Value Added"],
+        2 * exio2_zip.impact.S.loc["Value Added"],
+    )
+    pdt.assert_frame_equal(
+        exio2_ext.impact.S.drop(index="Value Added"),
+        exio2_zip.impact.S.drop(index="Value Added"),
+    )
 
 
 @pytest.mark.parametrize("model", ["exio2_pxp", "exio2_ixi"])
