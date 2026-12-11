@@ -56,6 +56,22 @@ Unreleased
 * Fix ``parse_exiobase2`` ignoring a characterisation file passed as
   ``charact``, and storing the impact units under a misspelled key
   (``impact.unit`` was always empty).
+* Fix ``Extension.calc_system`` never recalculating ``M`` from the
+  footprints ``D_cba`` when ``L`` is not available: ``M`` silently stayed
+  ``None``.
+* Fix ``convert`` also renaming index levels whose name only contains the
+  bridged name (e.g. ``stressor_compartment`` for ``stressor``), which
+  failed with "The name ... occurs multiple times".
+* ``parse_wiod`` finds WIOD tables with uppercase file names, as in the WIOD
+  2013 archive on Dataverse (#83).
+* ``calc_accounts`` returns a named tuple, so the accounts can be accessed by
+  name (``result.D_cba``); unpacking the result still works (#80).
+* The year of the MRIO is stored in the metadata (``meta.year``) by
+  ``IOSystem(year=...)``, ``parse_oecd``, ``parse_wiod``, ``parse_gloria`` and
+  ``parse_exiobase3`` (from the ``IOT_<year>_<system>`` name). ``IOSystem``
+  also keeps the ``price`` argument (#18).
+* Close the input files of the WIOD and EXIOBASE 2 parsers, and replace
+  deprecated pandas and docutils calls.
 
 *******************
 v0.7.0 - 20261019
