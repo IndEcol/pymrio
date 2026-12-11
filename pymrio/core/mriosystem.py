@@ -2142,6 +2142,10 @@ class IOSystem(_BaseSystem):
         self.unit = unit
         self.population = population
 
+        if isinstance(year, np.integer):
+            # numpy integers (e.g. from pandas) can not be stored in the json metadata
+            year = int(year)
+
         if meta:
             self.meta = meta
             self.meta.change_meta("name", name)

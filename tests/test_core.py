@@ -1355,6 +1355,11 @@ def test_iosystem_year_price_in_meta():
     assert io.meta.metadata["price"] == "current"
     assert pymrio.IOSystem().meta.year is None
 
+    # numpy integers are stored as int, so the metadata can be saved as json
+    io_np = pymrio.IOSystem(year=np.int64(2011))
+    assert io_np.meta.year == 2011
+    assert type(io_np.meta.year) is int
+
 
 def test_find(fix_testmrio):
     """Test finding things."""

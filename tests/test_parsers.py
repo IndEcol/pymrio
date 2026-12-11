@@ -446,6 +446,9 @@ def test_parse_exio3_year_from_name(tmp_path):
     exio3_path = tmp_path / "IOT_2011_pxp"
     shutil.copytree(Path(testpath) / "mock_mrios" / "exio3_mock", exio3_path)
     assert pymrio.parse_exiobase3(exio3_path).meta.year == 2011
+    old_name_path = tmp_path / "exiobase3.4_iot_2009_pxp"
+    shutil.copytree(Path(testpath) / "mock_mrios" / "exio3_mock", old_name_path)
+    assert pymrio.parse_exiobase3(old_name_path).meta.year == 2009
     assert pymrio.parse_exiobase3(Path(testpath) / "mock_mrios" / "exio3_mock").meta.year is None
 
 

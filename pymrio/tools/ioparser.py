@@ -714,8 +714,9 @@ def parse_exiobase3(path):
 
     io = load_all(path)
     if not io.meta.year:
-        # the year is only given in the name of the archive/folder (IOT_2011_pxp)
-        year_match = re.match(r"IOT_(\d{4})_", path.name)
+        # the year is only given in the name of the archive/folder
+        # (IOT_2011_pxp, or exiobase3.4_iot_2009_pxp for older releases)
+        year_match = re.search(r"iot_(\d{4})_", path.name, re.IGNORECASE)
         if year_match:
             io.meta.change_meta("year", int(year_match.group(1)))
     # Older distributions use F_hh for direct final-demand impacts.

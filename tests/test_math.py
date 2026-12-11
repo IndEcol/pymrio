@@ -1,6 +1,7 @@
 """test cases for all mathematical functions."""
 
 import os
+import pickle
 import sys
 
 import numpy as np
@@ -853,6 +854,12 @@ def test_calc_accounts_named_tuple():
     pdt.assert_frame_equal(accounts.D_imp, D_imp)
     pdt.assert_frame_equal(accounts.D_exp, D_exp)
     pdt.assert_frame_equal(accounts[0], accounts.D_cba)
+
+    # results can be passed between processes
+    unpickled = pickle.loads(pickle.dumps(accounts))
+    pdt.assert_frame_equal(unpickled.D_imp, accounts.D_imp)
+    gross_trade = calc_gross_trade(L, Y)
+    pdt.assert_frame_equal(pickle.loads(pickle.dumps(gross_trade)).totals, gross_trade.totals)
 
 
 @pytest.mark.parametrize("share", [3e-2, 1e-3, 1.5e-4, 1e-8, 1e-14, 0.0])
