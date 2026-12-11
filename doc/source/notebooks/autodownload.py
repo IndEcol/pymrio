@@ -237,6 +237,6 @@ print(log_2021)
 
 # ## GLORIA download
 
-# The GLORIA downloader ```pymrio.download_gloria``` is disabled since pymrio 0.7.0, because the upstream download interface has changed.
+# The GLORIA downloader ```pymrio.download_gloria``` is disabled since pymrio 0.7.0, because the upstream download interface has changed. It is deprecated and will be removed in a future pymrio release.
 # GLORIA has to be downloaded manually from the [IELab GLORIA page](https://ielab.info/labs/ielab-gloria).
 # See the [GLORIA notebook](working_with_gloria.ipynb) for parsing the downloaded files.

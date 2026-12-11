@@ -1908,8 +1908,8 @@ def parse_gloria_sut(path, year, version=59, price="bp", country_names="gloria")
     ----------
     path : string or pathlib.Path
        Path to the Gloria raw storage folder, which should contain 3
-       files/folders for a given year (as downloaded by download_gloria in
-       iodownloader) :
+       files/folders for a given year (as downloaded from
+       https://ielab.info/labs/ielab-gloria):
         - GLORIA_MRIOs_{version}_{year}.zip or extracted folder
         - GLORIA_SatelliteAccounts_0{version}_{year}.zip or extracted folder
         - GLORIA_ReadMe_{version}.xlsx
@@ -2266,8 +2266,8 @@ def parse_gloria(path, year=2022, version=59, price="bp", country_names="gloria"
     ----------
     path : string or pathlib.Path
        Path to the Gloria raw storage folder, which should contain 3
-       files/folders for a given year (as downloaded by download_gloria in
-       iodownloader) :
+       files/folders for a given year (as downloaded from
+       https://ielab.info/labs/ielab-gloria):
         - GLORIA_MRIOs_{version}_{year}.zip or extracted folder
         - GLORIA_SatelliteAccounts_0{version}_{year}.zip or extracted folder
         - GLORIA_ReadMe_{version}.xlsx

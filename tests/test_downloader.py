@@ -190,6 +190,18 @@ def test_download_exiobase3_checksums(tmp_path, zenodo):
         iodownloader.download_exiobase3(tmp_path, years=2022, system="ixi", overwrite_existing=True)
 
 
+def test_download_gloria_deprecated(tmp_path):
+    """download_gloria warns that it is deprecated and points to the manual download (#187)."""
+    with (
+        pytest.warns(FutureWarning, match="download_gloria is deprecated") as record,
+        pytest.raises(NotImplementedError, match="ielab-gloria"),
+    ):
+        iodownloader.download_gloria(tmp_path)
+
+    assert record[0].filename == __file__
+    assert not list(tmp_path.iterdir())
+
+
 _EORA_EMAIL = "eora.user@example.org"
 _EORA_PASSWORD = "s3cret-Pa55word"
 _ignore_eora_deprecation = pytest.mark.filterwarnings("ignore:download_eora26 is deprecated:FutureWarning")

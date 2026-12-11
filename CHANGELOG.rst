@@ -15,6 +15,12 @@ Unreleased
   for the new Eora system. We welcome contributions from anyone with access to
   Eora who would like to maintain or extend it (#186). The Eora26 tutorial
   notebook has been removed.
+* Deprecate ``download_gloria``, which is disabled since 0.7.0 because the
+  GLORIA download interface has changed. It now emits a ``FutureWarning``
+  before raising ``NotImplementedError`` and will be removed in a future
+  release. Download GLORIA manually from
+  https://ielab.info/labs/ielab-gloria; ``parse_gloria`` is not affected
+  (#187).
 * Add structural path analysis with ``calc_spa`` and ``IOSystem.calc_spa``.
   ``SPAResult`` exposes ranked production paths, exact tier totals, and
   per-consumer footprint and residual accounting. Signed inputs, bounded

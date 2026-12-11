@@ -794,11 +794,11 @@ def download_gloria(
 ):
     """Download Gloria databases files.
 
-    Note
-    ----
-    This function is disabled and raises a ``NotImplementedError``, because
-    the upstream download interface has changed. Download GLORIA manually
-    from https://ielab.info/labs/ielab-gloria.
+    .. deprecated:: 0.8.0
+        ``download_gloria`` will be removed in a future release. It is
+        disabled and raises a ``NotImplementedError``, because the upstream
+        download interface has changed. Download GLORIA manually from
+        https://ielab.info/labs/ielab-gloria.
 
     Parameters
     ----------
@@ -827,9 +827,14 @@ def download_gloria(
     -------
     No returns
     """
-    # not longer working, raise not implemented error for now
+    warnings.warn(
+        "download_gloria is deprecated and will be removed in a future pymrio release, "
+        "because the GLORIA download interface has changed.",
+        FutureWarning,
+        stacklevel=2,
+    )
     raise NotImplementedError(
-        "Gloria database download is now longer working, "
+        "The GLORIA download is no longer working, "
         "please download the files manually following: https://ielab.info/labs/ielab-gloria"
     )
     if f"0{version}" not in urls.keys():
