@@ -19,6 +19,27 @@ Unreleased
   ``version`` (e.g. ``"3.9.6"``) or ``doi`` for a specific release. Downloads
   are verified against the published checksums, and missing files or existing
   files from another release raise a warning.
+* Speed up the import account calculation (``D_imp``) and calculate the
+  industry output per final demand once for all extensions; adds
+  ``calc_x_diag`` (#183, #184).
+* Fix ``convert`` renaming entries whose name contains another mapped name
+  (e.g. "Natural gas liquids" became "Fossil liquids" when "Natural gas" was
+  mapped to "Fossil"). Document that map entries are regular expressions, so
+  literal names with characters such as parentheses must be escaped with
+  ``re.escape`` (#171).
+* Fix the import and export accounts and ``calc_gross_trade`` when final
+  demand covers only some regions: ``set_dom_block`` added NaN columns for
+  the missing regions.
+* Fix the Eora26 downloader writing the account e-mail and password to
+  ``download_log.json`` and to error messages (#31).
+* Loading a file which is not a valid zip archive (e.g. an incomplete
+  download) now raises a clear ``ReadError`` instead of a
+  ``FileNotFoundError`` about ``file_parameters.json``. ``parse_exiobase3``
+  raises a ``ParserError`` for archives without pymrio file parameters, such
+  as the EXIOBASE supply-use tables (#130).
+* Fix ``parse_exiobase2`` ignoring a characterisation file passed as
+  ``charact``, and storing the impact units under a misspelled key
+  (``impact.unit`` was always empty).
 
 *******************
 v0.7.0 - 20261019
