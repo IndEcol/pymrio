@@ -16,7 +16,7 @@
 # # Automatic downloading of MRIO databases
 
 # Pymrio includes functions to automatically download some of the publicly available global EE MRIO databases.
-# This is currently implemented for [EXIOBASE 3](https://doi.org/10.5281/zenodo.3583070), [OECD](https://www.oecd.org/sti/ind/inter-country-input-output-tables.htm) and [WIOD](http://www.wiod.org).
+# This is currently implemented for [EXIOBASE 3](https://doi.org/10.5281/zenodo.3583070), [OECD](https://www.oecd.org/sti/ind/inter-country-input-output-tables.htm) and [WIOD](https://www.rug.nl/ggdc/valuechain/wiod/).
 
 # The functions described here download the raw data files. Thus, they can also be used for post processing by other tools.
 
@@ -93,12 +93,11 @@ exio_downlog_37 = pymrio.download_exiobase3(
 # ## WIOD download
 
 
-# **DUE TO A RESTRUCTERING OF THE WIOD WEBPAGE THIS IS CURRENTLY BROKEN.**
-#
-#
-# WIOD is licensed under the [Creative Commons Attribution 4.0 International-license](http://creativecommons.org/licenses/by/4.0/). Thus you can remix, tweak, and build upon WIOD, even commercially, as long as you give credit to WIOD. The WIOD web-page suggest to cite [Timmer et al. 2015](http://doi.wiley.com/10.1111/roie.12178) when you use the database. You can find more information on the [WIOD webpage](http://www.wiod.org).
+# WIOD is licensed under the [Creative Commons Attribution 4.0 International-license](http://creativecommons.org/licenses/by/4.0/). Thus you can remix, tweak, and build upon WIOD, even commercially, as long as you give credit to WIOD. Please cite [Timmer et al. 2015](http://doi.wiley.com/10.1111/roie.12178) when you use the database. You can find more information on the [WIOD webpage](https://www.rug.nl/ggdc/valuechain/wiod/).
 
-# The download function for WIOD currently processes the [2013 release version of WIOD](http://www.wiod.org/database/wiots13).
+# The download function for WIOD processes the [2013 release of WIOD](https://doi.org/10.34894/XDTAUZ) (1995 - 2011), which is published on DataverseNL.
+# The world input-output tables are distributed in one large archive (about 530 MB); the download function only fetches the tables of the requested years (about 31 MB per year) from this archive.
+# The environmental accounts cover the years 1995 - 2009.
 
 # To download, start with:
 
@@ -108,56 +107,38 @@ import pymrio
 
 wiod_folder = "/tmp/mrios/autodownload/WIOD2013"
 
-# And start the download with (this will take a couple of minutes):
+# And start the download with (this will take a couple of minutes, as all years are downloaded):
 
 wiod_meta = pymrio.download_wiod2013(storage_folder=wiod_folder)
 
 # The function returns the download log for the release (which is stored in ```download_log.json``` in the download folder).
 # You can inspect the download log by:
 
-# + jupyter={"outputs_hidden": false}
 print(wiod_meta)
-# -
 
 # The WIOD database provide data for several years and satellite accounts.
 # In the default case, all of them are downloaded. You can, however, specify
-# years and satellite account.
+# years and satellite accounts.
 
 # You can specify the years as either int or string (2 or 4 digits):
 
 res_years = [97, 2004, "2005"]
 
-# The available satellite accounts for WIOD are listed in the ```WIOD_CONFIG```.
-# To get them import this dict by:
+# The available satellite accounts for WIOD are the socio-economic accounts (SEA) and the environmental accounts. They are listed in ```WIOD2013_CONFIG```:
 
-from pymrio.tools.iodownloader import WIOD_CONFIG
+# +
+from pymrio.tools.iodownloader import WIOD2013_CONFIG
 
-# + jupyter={"outputs_hidden": false}
-WIOD_CONFIG
+WIOD2013_CONFIG["satellites"]
 # -
 
-# To restrict this list, you can either copy paste the urls or automatically select the accounts:
-
-sat_accounts = ["EU", "CO2"]
-res_satellite = [
-    sat
-    for sat in WIOD_CONFIG["satellite_urls"]
-    if any(acc in sat for acc in sat_accounts)
-]
-
-# + jupyter={"outputs_hidden": false}
-res_satellite
-# -
+# To restrict the download, pass a list of satellite accounts (or an empty list to only download the input-output tables):
 
 wiod_meta_res = pymrio.download_wiod2013(
     storage_folder="/tmp/foo_folder/WIOD2013_res",
     years=res_years,
-    satellite_urls=res_satellite,
+    satellites=["EU", "CO2"],
 )
-
-# + jupyter={"outputs_hidden": false}
-print(wiod_meta_res)
-# -
 
 # Subsequent download will only catch files currently not present in the folder, e.g.:
 
@@ -165,14 +146,12 @@ additional_years = [2000, 2001]
 wiod_meta_res = pymrio.download_wiod2013(
     storage_folder="/tmp/foo_folder/WIOD2013_res",
     years=res_years + additional_years,
-    satellite_urls=res_satellite,
+    satellites=["EU", "CO2"],
 )
 
-# only downloads the years given in ```additional_years```, appending these downloads to the meta data file.
+# only downloads the years given in ```additional_years```, appending these downloads to the download log.
 
-# + jupyter={"outputs_hidden": false}
 print(wiod_meta_res)
-# -
 
 # To catch all files, irrespective if present in the storage_folder or not pass ```overwrite_existing=True```
 

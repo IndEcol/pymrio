@@ -36,6 +36,15 @@ Unreleased
   ``version`` (e.g. ``"3.9.6"``) or ``doi`` for a specific release. Downloads
   are verified against the published checksums, and missing files or existing
   files from another release raise a warning.
+* Fix ``download_wiod2013``, which failed because www.wiod.org is offline.
+  The WIOD 2013 release is now downloaded from DataverseNL
+  (doi:10.34894/XDTAUZ). Only the requested years are extracted from the
+  WIOT archive (HTTP range requests, so the 527 MB archive is not downloaded
+  in full), and downloads are verified against the published checksums. The
+  ``satellite_urls`` parameter is replaced by ``satellites``, which selects
+  the extensions by name (e.g. ``["EU", "CO2"]``). The socio-economic
+  accounts are saved as ``WIOD_SEA_July14.xlsx``; ``parse_wiod`` also accepts
+  the original file name ``Socio_Economic_Accounts_July14.xlsx`` (#83).
 * Speed up the import account calculation (``D_imp``) and calculate the
   industry output per final demand once for all extensions; adds
   ``calc_x_diag`` (#183, #184).

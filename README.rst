@@ -190,6 +190,6 @@ You can follow me on twitter_ to get the latest news about all my open-source an
 .. _documentation: http://pymrio.readthedocs.io/en/latest/
 .. _tutorials: https://pymrio.readthedocs.io/en/latest/notebooks/full_tutorial.html
 .. _EXIOBASE: http://www.exiobase.eu/
-.. _WIOD: http://www.wiod.org/home
+.. _WIOD: https://www.rug.nl/ggdc/valuechain/wiod/
 .. _OECD: https://www.oecd.org/sti/ind/inter-country-input-output-tables.htm
 

@@ -19,7 +19,7 @@
 # ## Getting the database
 
 # %% [markdown]
-# The WIOD database is available at http://www.wiod.org. You can download these files with the pymrio automatic downloader as described at [WIOD download](autodownload.ipynb#WIOD-download).
+# The WIOD 2013 release is available on DataverseNL (https://doi.org/10.34894/XDTAUZ). You can download these files with the pymrio automatic downloader as described at [WIOD download](autodownload.ipynb#WIOD-download).
 
 # %% [markdown]
 # In the most simple case you get the full WIOD database with:

@@ -795,7 +795,7 @@ def parse_wiod(path, year=None, names=("isic", "c_codes"), popvector=None):
     """Parse the wiod source files for the IOSystem.
 
     WIOD provides the MRIO tables in excel - format (xlsx) at
-    http://www.wiod.org/new_site/database/wiots.htm (release November 2013).
+    https://doi.org/10.34894/XDTAUZ (release November 2013).
     To use WIOD in pymrio these (for the year of analysis) must be downloaded.
     The interindustry matrix of these files gets parsed in IOSystem.Z, the
     additional information is included as factor_input extension (value
@@ -1373,7 +1373,8 @@ def __get_WIOD_env_extension(root_path, year, ll_co, para):
 def __get_WIOD_SEA_extension(root_path, year, data_sheet="DATA"):
     """Get the extension data from the SEA file in WIOD.
 
-    This function is based on the structure in the WIOD_SEA_July14 file.
+    This function is based on the structure in the WIOD_SEA_July14 file
+    (named Socio_Economic_Accounts_July14 on DataverseNL).
     Missing values are set to zero.
 
     The function works if the SEA file is either in path or in a subfolder
@@ -1393,14 +1394,16 @@ def __get_WIOD_SEA_extension(root_path, year, data_sheet="DATA"):
     SEA data as extension for the WIOD MRIO
     """
     sea_ext = ".xlsx"
-    sea_start = "WIOD_SEA"
+    # WIOD_SEA_July14.xlsx from the former WIOD webpage (and download_wiod2013),
+    # Socio_Economic_Accounts_July14.xlsx from DataverseNL (same structure)
+    sea_start = ("WIOD_SEA", "Socio_Economic_Accounts_July14")
 
     _SEA_folder = os.path.join(root_path, "SEA")
     if not os.path.exists(_SEA_folder):
         _SEA_folder = root_path
 
     sea_folder_content = [
-        ff for ff in os.listdir(_SEA_folder) if os.path.splitext(ff)[-1] == sea_ext and ff[:8] == sea_start
+        ff for ff in os.listdir(_SEA_folder) if os.path.splitext(ff)[-1] == sea_ext and ff.startswith(sea_start)
     ]
 
     if sea_folder_content:

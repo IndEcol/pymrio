@@ -2,12 +2,13 @@
 
 import getpass
 import hashlib
+import io
 import itertools
 import os
 import re
+import shutil
 import warnings
 import zipfile
-from collections import namedtuple
 
 import requests
 
@@ -15,20 +16,16 @@ from pymrio.core.constants import EORA_DEPRECATION_MESSAGE, GLORIA_URLS
 from pymrio.tools.iometadata import MRIOMetaData
 from pymrio.tools.ioutil import filename_from_url, ssl_fix
 
-WIOD_CONFIG = {
-    "url_db_view": "http://www.wiod.org/database/wiots13",
-    "url_db_content": "http://www.wiod.org/",
-    "mrio_regex": r"protected.*?wiot\d\d.*?xlsx",
-    "satellite_urls": [
-        "http://www.wiod.org/protected3/data13/SEA/WIOD_SEA_July14.xlsx",
-        "http://www.wiod.org/protected3/data13/EU/EU_may12.zip",
-        "http://www.wiod.org/protected3/data13/EM/EM_may12.zip",
-        "http://www.wiod.org/protected3/data13/CO2/CO2_may12.zip",
-        "http://www.wiod.org/protected3/data13/AIR/AIR_may12.zip",
-        "http://www.wiod.org/protected3/data13/land/lan_may12.zip",
-        "http://www.wiod.org/protected3/data13/materials/mat_may12.zip",
-        "http://www.wiod.org/protected3/data13/water/wat_may12.zip",
-    ],
+WIOD2013_CONFIG = {
+    # WIOD 2013 release on DataverseNL (CC BY 4.0, no login required)
+    "doi": "doi:10.34894/XDTAUZ",
+    "dataverse_api": "https://dataverse.nl/api",
+    "wiot_archive": "WIOTS_in_EXCEL.zip",
+    "sea_file": "Socio_Economic_Accounts_July14.xlsx",
+    "env_archive": "Environmental_Accounts.zip",
+    # name of the SEA file expected by parse_wiod
+    "sea_storage_name": "WIOD_SEA_July14.xlsx",
+    "satellites": ["SEA", "AIR", "CO2", "EM", "EU", "lan", "mat", "wat"],
 }
 
 EORA26_CONFIG = {
@@ -104,54 +101,6 @@ HEADERS = {
     # Standard headers for downloading files, just python requests gets blocked quite often
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/131.0"
 }
-
-
-def _get_url_datafiles(
-    url_db_view,
-    url_db_content,
-    mrio_regex,
-    access_cookie=None,
-    headers=HEADERS,
-    requests_func=requests.post,
-):
-    """Urls of mrio files by parsing url content for mrio_regex.
-
-    Parameters
-    ----------
-    url_db_view: url str
-        Url which shows the list of mrios in the db
-
-    url_db_content: url str
-        Url which needs to be appended before the url parsed from the
-        url_db_view to get a valid download link
-
-    mrio_regex: regex str
-        Regex to parse the mrio datafile from url_db_view
-
-    access_cookie: dict, optional
-        If needed, cookie to access the database
-
-    headers: dict, optional
-        Header to be passed to the request_func function fetching the data
-
-    requests_func: function
-        Function to use for retrieving the url content.
-        Can be requests.get or requests.post
-
-
-    Returns
-    -------
-    Named tuple:
-    .raw_text: content of url_db_view for later use
-    .data_urls: list of url
-
-    """
-    # Use post here - NB: get could be necessary for some other pages
-    # but currently works for wiod and eora
-    returnvalue = namedtuple("url_content", ["raw_text", "data_urls"])
-    url_text = requests_func(url_db_view, cookies=access_cookie, headers=headers).text
-    data_urls = [url_db_content + ff for ff in re.findall(mrio_regex, url_text)]
-    return returnvalue(raw_text=url_text, data_urls=data_urls)
 
 
 def _download_urls(
@@ -366,20 +315,143 @@ def download_oecd(storage_folder, version="v2023", years=None, overwrite_existin
     return downlog
 
 
+class _HttpRangeReader(io.RawIOBase):
+    """Read-only file object for a remote file, based on HTTP range requests.
+
+    Combined with zipfile, this allows to extract single members of large
+    remote zip archives without downloading the full archive.
+    """
+
+    def __init__(self, url, headers=HEADERS):
+        # Resolve redirects once (Dataverse redirects to a pre-signed url of
+        # the object store) and get the size of the file.
+        req = requests.get(url, headers={**headers, "Range": "bytes=0-0"}, stream=True)
+        req.close()
+        if req.status_code != 206:
+            raise requests.exceptions.HTTPError(f"HTTP Error {req.status_code} for range request to {url}")
+        self.url = req.url
+        self.size = int(req.headers["Content-Range"].rsplit("/", 1)[1])
+        self._headers = headers
+        self._pos = 0
+
+    def readable(self):
+        """Return True, the file can be read."""
+        return True
+
+    def seekable(self):
+        """Return True, the file supports random access."""
+        return True
+
+    def tell(self):
+        """Return the current position."""
+        return self._pos
+
+    def seek(self, offset, whence=io.SEEK_SET):
+        """Change the current position."""
+        if whence == io.SEEK_SET:
+            self._pos = offset
+        elif whence == io.SEEK_CUR:
+            self._pos += offset
+        elif whence == io.SEEK_END:
+            self._pos = self.size + offset
+        else:
+            raise ValueError(f"Invalid whence {whence}")
+        return self._pos
+
+    def readinto(self, buffer):
+        """Read up to len(buffer) bytes at the current position into buffer."""
+        if self._pos >= self.size or len(buffer) == 0:
+            return 0
+        last = min(self._pos + len(buffer), self.size) - 1
+        req = requests.get(self.url, headers={**self._headers, "Range": f"bytes={self._pos}-{last}"})
+        if req.status_code != 206:
+            raise requests.exceptions.HTTPError(f"HTTP Error {req.status_code} for range request to {self.url}")
+        data = req.content
+        buffer[: len(data)] = data
+        self._pos += len(data)
+        return len(data)
+
+
+# Read remote zip archives in chunks of this size (bytes)
+_RANGE_BUFFER_SIZE = 8 * 1024 * 1024
+
+
+def _remote_zip_namelist(url):
+    """Return the member names of a remote zip archive."""
+    with (
+        io.BufferedReader(_HttpRangeReader(url), buffer_size=_RANGE_BUFFER_SIZE) as remote,
+        zipfile.ZipFile(remote) as zf,
+    ):
+        return zf.namelist()
+
+
+def _download_remote_zip_member(url, member, storage_file):
+    """Extract member of the remote zip archive at url to storage_file.
+
+    zipfile checks the CRC-32 checksum of the member. The member is written
+    to a temporary file first, so no incomplete file is left on errors.
+    """
+    tmp_file = storage_file + ".part"
+    try:
+        with (
+            io.BufferedReader(_HttpRangeReader(url), buffer_size=_RANGE_BUFFER_SIZE) as remote,
+            zipfile.ZipFile(remote) as zf,
+            zf.open(member) as source,
+            open(tmp_file, "wb") as target,
+        ):
+            shutil.copyfileobj(source, target, 1024 * 1024)
+        os.replace(tmp_file, storage_file)
+    finally:
+        if os.path.exists(tmp_file):
+            os.remove(tmp_file)
+
+
+def _sha1(filename):
+    """Calculate the SHA-1 checksum of a file."""
+    sha1 = hashlib.sha1()
+    with open(filename, "rb") as ff:
+        for chunk in iter(lambda: ff.read(1024 * 1024), b""):
+            sha1.update(chunk)
+    return sha1.hexdigest()
+
+
+def _dataverse_dataset(api_url, doi):
+    """Return the version and the files (by file name) of the latest published Dataverse dataset."""
+    url = f"{api_url}/datasets/:persistentId/versions/:latest-published"
+    req = requests.get(url, params={"persistentId": doi}, headers=HEADERS)
+    if req.status_code != 200:
+        raise requests.exceptions.HTTPError(f"HTTP Error {req.status_code} for {url}")
+    data = req.json()["data"]
+    version = f"{data['versionNumber']}.{data['versionMinorNumber']}"
+    files = {ff["dataFile"]["filename"]: ff["dataFile"] for ff in data["files"]}
+    return version, files
+
+
 def download_wiod2013(
     storage_folder,
     years=None,
+    satellites=None,
     overwrite_existing=False,
-    satellite_urls=WIOD_CONFIG["satellite_urls"],
 ):
-    """Download the 2013 wiod release.
+    """Download the 2013 release of WIOD from DataverseNL.
+
+    The WIOD 2013 release (1995 - 2011, 40 countries and RoW, 35 sectors)
+    is published by the Groningen Growth and Development Centre on
+    DataverseNL (https://doi.org/10.34894/XDTAUZ) under the Creative
+    Commons Attribution 4.0 license. Please cite Timmer et al. (2015) when
+    using the data.
+
+    The world input-output tables are distributed in one large archive (about
+    530 MB). This function only downloads the tables of the requested years
+    (about 31 MB per year) from this archive. The environmental accounts
+    (available for 1995 - 2009) are extracted from their archive, and the
+    socio-economic accounts are stored as 'WIOD_SEA_July14.xlsx'. The
+    downloaded files can be parsed with pymrio.parse_wiod.
 
     Note
     ----
-    Currently, pymrio only works with the 2013 release of the wiod tables. The
-    more recent 2016 release so far (October 2017) lacks the environmental and
-    social extensions.
-
+    The more recent 2016 release of WIOD lacks the environmental extensions
+    and is not supported by pymrio.
 
     Parameters
     ----------
@@ -388,22 +460,23 @@ def download_wiod2013(
         not existing. If the file is already present in the folder,
         the download of the specific file will be skipped.
 
-
     years: list of int or str, optional
-        If years is given only downloads the specific years. This
-        only applies to the IO tables because extensions are stored
-        by country and not per year.
-        The years can be given in 2 or 4 digits.
+        If years is given only downloads the specific years (default: all
+        years). This only applies to the IO tables because extensions are
+        stored by country and not per year. The years can be given in 2 or
+        4 digits. Pass an empty list to only download satellite accounts.
+
+    satellites: list of str, optional
+        Satellite accounts to download (default: all). Available are the
+        socio-economic accounts 'SEA' and the environmental accounts 'AIR',
+        'CO2', 'EM', 'EU', 'lan', 'mat' and 'wat'
+        (see WIOD2013_CONFIG['satellites']). Pass an empty list to only
+        download the IO tables.
 
     overwrite_existing: boolean, optional
         If False, skip download of file already existing in
         the storage folder (default). Set to True to replace
         files.
-
-    satellite_urls : list of str (urls), optional
-        Which satellite accounts to download.  Default: satellite urls defined
-        in WIOD_CONFIG - list of all available urls Remove items from this list
-        to only download a subset of extensions
 
     Returns
     -------
@@ -411,39 +484,109 @@ def download_wiod2013(
 
     """
     os.makedirs(storage_folder, exist_ok=True)
+    config = WIOD2013_CONFIG
+
+    available_satellites = {sat.lower(): sat for sat in config["satellites"]}
+    satellites = config["satellites"] if satellites is None else satellites
+    if type(satellites) is str:
+        satellites = [satellites]
+    unknown = [sat for sat in satellites if sat.lower() not in available_satellites]
+    if unknown:
+        raise ValueError(f"Unknown WIOD satellite accounts {unknown}, available are {config['satellites']}")
+    satellites = [available_satellites[sat.lower()] for sat in satellites]
 
     if type(years) is int or type(years) is str:
         years = [years]
-    years = years if years else range(1995, 2012)
-    years = [str(yy).zfill(2)[-2:] for yy in years]
 
-    wiod_web_content = _get_url_datafiles(
-        url_db_view=WIOD_CONFIG["url_db_view"],
-        url_db_content=WIOD_CONFIG["url_db_content"],
-        mrio_regex=WIOD_CONFIG["mrio_regex"],
-    )
+    version, files = _dataverse_dataset(config["dataverse_api"], config["doi"])
+    release = f"WIOD 2013 release ({config['doi']}, version {version})"
 
-    restricted_wiod_io_urls = [
-        url for url in wiod_web_content.data_urls if re.search(r"(wiot)(\d\d)", os.path.basename(url)).group(2) in years
-    ]
+    def access_url(filename):
+        if filename not in files:
+            raise FileNotFoundError(f"{filename} not found in the {release}")
+        return f"{config['dataverse_api']}/access/datafile/{files[filename]['id']}"
 
     downlog = MRIOMetaData._make_download_log(
         location=storage_folder,
-        description="WIOD metadata file for pymrio",
+        description="Download log of WIOD 2013",
         name="WIOD",
         system="IxI",
-        version="data13",
+        version=release,
     )
 
-    downlog = _download_urls(
-        url_list=restricted_wiod_io_urls + satellite_urls,
-        storage_folder=storage_folder,
-        overwrite_existing=overwrite_existing,
-        downlog_handler=downlog,
-    )
+    def get_member(url, archive, member):
+        filename = os.path.basename(member)
+        storage_file = os.path.join(storage_folder, filename)
+        if not overwrite_existing and os.path.exists(storage_file):
+            downlog._add_fileio(f"Skip download existing file {filename}")
+            return
+        _download_remote_zip_member(url, member, storage_file)
+        downlog._add_fileio(f"Downloaded {member} from {archive} of the {release} to {filename}")
+        downlog.save()
+
+    # IO tables, one file per year in the archive (e.g. WIOT09_ROW_Sep12.xlsx)
+    wiot_url = access_url(config["wiot_archive"])
+    wiot_pattern = re.compile(r"WIOT(\d\d)_ROW_\w+\.xlsx", re.IGNORECASE)
+    wiot_members = {}
+    for member in _remote_zip_namelist(wiot_url):
+        match = wiot_pattern.fullmatch(os.path.basename(member))
+        if match:
+            wiot_members[match.group(1)] = member
+    years = sorted(wiot_members) if years is None else [str(yy).zfill(2)[-2:] for yy in years]
+    for year in years:
+        if year not in wiot_members:
+            message = f"No WIOD table for the year {year} in the {release}"
+            downlog._add_fileio(message)
+            warnings.warn(message, stacklevel=2)
+            continue
+        get_member(wiot_url, config["wiot_archive"], wiot_members[year])
+
+    # socio-economic accounts, stored with the name expected by parse_wiod
+    if "SEA" in satellites:
+        sea_file = os.path.join(storage_folder, config["sea_storage_name"])
+        if not overwrite_existing and os.path.exists(sea_file):
+            downlog._add_fileio(f"Skip download existing file {config['sea_storage_name']}")
+        else:
+            _download_dataverse_file(access_url(config["sea_file"]), files[config["sea_file"]], sea_file)
+            downlog._add_fileio(f"Downloaded {config['sea_file']} of the {release} to {config['sea_storage_name']}")
+            downlog.save()
+
+    # environmental accounts, one zip archive per account in the archive
+    env_accounts = [sat for sat in satellites if sat != "SEA"]
+    if env_accounts:
+        env_url = access_url(config["env_archive"])
+        env_members = {os.path.basename(member).lower(): member for member in _remote_zip_namelist(env_url)}
+        for account in env_accounts:
+            member = env_members.get(f"{account.lower()}_may12.zip")
+            if member is None:
+                raise FileNotFoundError(f"{account} accounts not found in {config['env_archive']} of the {release}")
+            get_member(env_url, config["env_archive"], member)
 
     downlog.save()
     return downlog
+
+
+def _download_dataverse_file(url, datafile, storage_file):
+    """Download a Dataverse file and verify its checksum.
+
+    The file is written to a temporary file first, so no incomplete or
+    corrupted file is left on errors.
+    """
+    tmp_file = storage_file + ".part"
+    req = requests.get(url, stream=True, headers=HEADERS)
+    if req.status_code != 200:
+        raise requests.exceptions.HTTPError(f"HTTP Error {req.status_code} for {url}")
+    try:
+        with open(tmp_file, "wb") as target:
+            for chunk in req.iter_content(1024 * 1024):
+                target.write(chunk)
+        checksum = datafile.get("checksum", {})
+        if checksum.get("type") == "SHA-1" and _sha1(tmp_file) != checksum["value"]:
+            raise OSError(f"Checksum mismatch for downloaded file {datafile['filename']}, please retry the download")
+        os.replace(tmp_file, storage_file)
+    finally:
+        if os.path.exists(tmp_file):
+            os.remove(tmp_file)
 
 
 def download_eora26(storage_folder, email, password, years=None, prices="bp", overwrite_existing=False):

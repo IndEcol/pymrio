@@ -22,6 +22,9 @@ class _FakeResponse:
     def json(self):
         return self._json
 
+    def close(self):
+        pass
+
     def iter_content(self, chunk_size):
         for start in range(0, len(self.content), chunk_size):
             yield self.content[start : start + chunk_size]
@@ -320,3 +323,169 @@ def test_download_eora26_credentials_not_in_connection_error(tmp_path, eora, mon
 
     assert _EORA_PASSWORD not in str(error.value)
     assert "%40" not in str(error.value)
+
+
+_DATAVERSE_STORE = "https://objectstore.example.org/"
+
+
+class _FakeDataverse:
+    """Serve the WIOD 2013 Dataverse dataset from memory, including range requests."""
+
+    def __init__(self, files):
+        self.api = iodownloader.WIOD2013_CONFIG["dataverse_api"]
+        self.files = dict(files)
+        self.ids = {name: 1000 + nr for nr, name in enumerate(self.files)}
+        self.checksums = {name: hashlib.sha1(content).hexdigest() for name, content in self.files.items()}
+        self.bytes_sent = dict.fromkeys(self.files, 0)
+        self.requests = 0
+
+    def get(self, url, params=None, headers=None, stream=False, **kwargs):
+        self.requests += 1
+        headers = headers or {}
+        if url == f"{self.api}/datasets/:persistentId/versions/:latest-published":
+            assert params == {"persistentId": iodownloader.WIOD2013_CONFIG["doi"]}
+            datafiles = [
+                {
+                    "dataFile": {
+                        "id": self.ids[name],
+                        "filename": name,
+                        "checksum": {"type": "SHA-1", "value": self.checksums[name]},
+                    }
+                }
+                for name in self.files
+            ]
+            return _FakeResponse(json={"data": {"versionNumber": 2, "versionMinorNumber": 1, "files": datafiles}})
+
+        if url.startswith(f"{self.api}/access/datafile/"):
+            file_id = int(url.rsplit("/", 1)[1])
+        elif url.startswith(_DATAVERSE_STORE):
+            file_id = int(url[len(_DATAVERSE_STORE) :])
+        else:
+            raise AssertionError(f"Unexpected request to {url}")
+        name = next(name for name, nr in self.ids.items() if nr == file_id)
+        content = self.files[name]
+
+        response = _FakeResponse(content)
+        # access urls redirect to the object store
+        response.url = f"{_DATAVERSE_STORE}{file_id}"
+        response.headers = {}
+        if "Range" in headers:
+            first, last = (int(pos) for pos in headers["Range"].removeprefix("bytes=").split("-"))
+            response.content = content[first : last + 1]
+            response.status_code = 206
+            response.headers["Content-Range"] = f"bytes {first}-{first + len(response.content) - 1}/{len(content)}"
+        self.bytes_sent[name] += len(response.content)
+        return response
+
+
+def _zip_bytes(members, compression=zipfile.ZIP_DEFLATED):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=compression) as zf:
+        for name, content in members.items():
+            zf.writestr(name, content)
+    return buffer.getvalue()
+
+
+_WIOT_CONTENT = {year: os.urandom(200_000) for year in ("09", "10")}
+_ENV_CONTENT = {name: os.urandom(2_000) for name in ("AIR", "CO2", "EM", "EU", "lan", "mat", "wat")}
+_SEA_CONTENT = b"sea data" * 100
+
+
+@pytest.fixture
+def dataverse(monkeypatch):
+    """Replace network access of the WIOD downloader by a fake Dataverse."""
+    files = {
+        "WIOTS_in_EXCEL.zip": _zip_bytes(
+            {f"WIOT{year}_ROW_Sep12.xlsx": content for year, content in _WIOT_CONTENT.items()},
+            compression=zipfile.ZIP_STORED,
+        ),
+        "Socio_Economic_Accounts_July14.xlsx": _SEA_CONTENT,
+        "Environmental_Accounts.zip": _zip_bytes(
+            {f"{name}_may12.zip": content for name, content in _ENV_CONTENT.items()}
+        ),
+        "Exchange_Rates.xlsx": b"not requested",
+    }
+    fake = _FakeDataverse(files)
+    monkeypatch.setattr(iodownloader.requests, "get", fake.get)
+    # small read buffer: members are read with several range requests
+    monkeypatch.setattr(iodownloader, "_RANGE_BUFFER_SIZE", 8 * 1024)
+    return fake
+
+
+def test_download_wiod2013(tmp_path, dataverse):
+    """Only the requested years and accounts are extracted from the archives (GH #83)."""
+    log = iodownloader.download_wiod2013(tmp_path, years=[2009], satellites=["SEA", "air", "lan"])
+
+    assert set(os.listdir(tmp_path)) == {
+        "WIOT09_ROW_Sep12.xlsx",
+        "WIOD_SEA_July14.xlsx",
+        "AIR_may12.zip",
+        "lan_may12.zip",
+        "download_log.json",
+    }
+    assert (tmp_path / "WIOT09_ROW_Sep12.xlsx").read_bytes() == _WIOT_CONTENT["09"]
+    assert (tmp_path / "WIOD_SEA_July14.xlsx").read_bytes() == _SEA_CONTENT
+    assert (tmp_path / "AIR_may12.zip").read_bytes() == _ENV_CONTENT["AIR"]
+    assert (tmp_path / "lan_may12.zip").read_bytes() == _ENV_CONTENT["lan"]
+
+    # the table of 2010 was not transferred (only the table of 2009 and the zip directory)
+    assert dataverse.bytes_sent["WIOTS_in_EXCEL.zip"] < 0.75 * len(dataverse.files["WIOTS_in_EXCEL.zip"])
+    assert dataverse.bytes_sent["Exchange_Rates.xlsx"] == 0
+
+    assert "doi:10.34894/XDTAUZ, version 2.1" in log.version
+    assert "WIOT09_ROW_Sep12.xlsx" in (tmp_path / "download_log.json").read_text()
+
+
+def test_download_wiod2013_all_and_existing(tmp_path, dataverse):
+    """By default all years and accounts are downloaded; existing files are kept unless overwritten."""
+    iodownloader.download_wiod2013(tmp_path)
+    assert {ff.name for ff in tmp_path.iterdir()} == {
+        "WIOT09_ROW_Sep12.xlsx",
+        "WIOT10_ROW_Sep12.xlsx",
+        "WIOD_SEA_July14.xlsx",
+        "download_log.json",
+        *(f"{name}_may12.zip" for name in _ENV_CONTENT),
+    }
+
+    (tmp_path / "WIOT10_ROW_Sep12.xlsx").write_bytes(b"local")
+    (tmp_path / "WIOD_SEA_July14.xlsx").write_bytes(b"local")
+    iodownloader.download_wiod2013(tmp_path, years="10", satellites="SEA")
+    assert (tmp_path / "WIOT10_ROW_Sep12.xlsx").read_bytes() == b"local"
+    assert (tmp_path / "WIOD_SEA_July14.xlsx").read_bytes() == b"local"
+
+    iodownloader.download_wiod2013(tmp_path, years="10", satellites="SEA", overwrite_existing=True)
+    assert (tmp_path / "WIOT10_ROW_Sep12.xlsx").read_bytes() == _WIOT_CONTENT["10"]
+    assert (tmp_path / "WIOD_SEA_July14.xlsx").read_bytes() == _SEA_CONTENT
+
+
+def test_download_wiod2013_unknown_year_and_satellite(tmp_path, dataverse):
+    """Missing years warn, unknown satellite accounts raise before any request."""
+    with pytest.raises(ValueError, match="Unknown WIOD satellite accounts"):
+        iodownloader.download_wiod2013(tmp_path, satellites=["SEA", "GHG"])
+    assert dataverse.requests == 0
+
+    with pytest.warns(UserWarning, match="No WIOD table for the year 98"):
+        iodownloader.download_wiod2013(tmp_path, years=[1998, 2010], satellites=[])
+    assert {ff.name for ff in tmp_path.iterdir()} == {"WIOT10_ROW_Sep12.xlsx", "download_log.json"}
+
+
+def test_download_wiod2013_corrupted_files(tmp_path, dataverse):
+    """Corrupted downloads raise and leave no file behind."""
+    dataverse.files["Socio_Economic_Accounts_July14.xlsx"] = b"corrupted"
+    with pytest.raises(OSError, match="Checksum mismatch"):
+        iodownloader.download_wiod2013(tmp_path, years=[], satellites=["SEA"])
+
+    archive = dataverse.files["WIOTS_in_EXCEL.zip"]
+    start = archive.index(_WIOT_CONTENT["09"])
+    dataverse.files["WIOTS_in_EXCEL.zip"] = archive[:start] + b"X" + archive[start + 1 :]
+    with pytest.raises(zipfile.BadZipFile):
+        iodownloader.download_wiod2013(tmp_path, years=[2009], satellites=[])
+
+    assert {ff.name for ff in tmp_path.iterdir()} <= {"download_log.json"}
+
+
+def test_http_range_reader_requires_range_support(monkeypatch):
+    """Servers without range requests give a clear error."""
+    monkeypatch.setattr(iodownloader.requests, "get", lambda url, **kwargs: _FakeResponse(b"full content"))
+    with pytest.raises(requests.exceptions.HTTPError, match="range request"):
+        iodownloader._HttpRangeReader("https://example.org/archive.zip")

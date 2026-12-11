@@ -29,7 +29,7 @@ This is currently implemented for EXIOBASE_ 3, WIOD_ and OECD_ICIO_
 
 
 .. _EXIOBASE: http://www.exiobase.eu/
-.. _WIOD: http://www.wiod.org/home
+.. _WIOD: https://www.rug.nl/ggdc/valuechain/wiod/
 .. _OECD_ICIO: https://www.oecd.org/sti/ind/inter-country-input-output-tables.htm
 
 .. autosummary::

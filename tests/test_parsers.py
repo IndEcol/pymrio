@@ -313,16 +313,19 @@ def test_parse_wiod():
 
 
 def test_parse_wiod_uppercase_file_names(tmp_path):
-    """WIOT files with uppercase names (as on Dataverse) are found by year (GH #83)."""
+    """WIOD files named as on DataverseNL (uppercase WIOT, SEA name) are found (GH #83)."""
     wiod_mockpath = Path(testpath) / "mock_mrios" / "wiod_mock"
     shutil.copytree(wiod_mockpath, tmp_path, dirs_exist_ok=True)
     (tmp_path / "wiot09_row_sep12.xlsx").rename(tmp_path / "WIOT09_ROW_Sep12.XLSX")
+    # name of the SEA file on DataverseNL
+    (tmp_path / "WIOD_SEA_July14.xlsx").rename(tmp_path / "Socio_Economic_Accounts_July14.xlsx")
 
     ww_upper = pymrio.parse_wiod(path=tmp_path, year=2009)
     ww_mock = pymrio.parse_wiod(path=wiod_mockpath, year=2009)
 
     pdt.assert_frame_equal(ww_upper.Z, ww_mock.Z)
     pdt.assert_frame_equal(ww_upper.AIR.F, ww_mock.AIR.F)
+    pdt.assert_frame_equal(ww_upper.SEA.F, ww_mock.SEA.F)
 
 
 def test_oecd_2016_discrepancy_removed():
