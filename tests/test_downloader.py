@@ -4,9 +4,11 @@ import hashlib
 import io
 import os
 import re
+import urllib.parse
 import zipfile
 
 import pytest
+import requests
 
 import pymrio.tools.iodownloader as iodownloader
 
@@ -186,3 +188,64 @@ def test_download_exiobase3_checksums(tmp_path, zenodo):
     zenodo.files["2"]["IOT_2022_ixi.zip"] = b"corrupt"
     with pytest.raises(OSError, match="Checksum mismatch"):
         iodownloader.download_exiobase3(tmp_path, years=2022, system="ixi", overwrite_existing=True)
+
+
+_EORA_EMAIL = "eora.user@example.org"
+_EORA_PASSWORD = "s3cret-Pa55word"
+
+
+class _FakeEora:
+    """Answer Eora login and file requests, optionally failing file downloads."""
+
+    def __init__(self, status_code=200):
+        self.status_code = status_code
+        self.requests = []
+
+    def post(self, url, data=None, **kwargs):
+        response = _FakeResponse()
+        response.text = "login ok"
+        return response
+
+    def get(self, url, params=None, **kwargs):
+        full_url = requests.Request("GET", url, params=params).prepare().url
+        parsed = urllib.parse.urlsplit(full_url)
+        self.requests.append((parsed.path.rsplit("/", 1)[1], urllib.parse.parse_qs(parsed.query)))
+        response = _FakeResponse(b"eora data")
+        response.status_code = self.status_code
+        return response
+
+
+@pytest.fixture
+def eora(monkeypatch):
+    """Replace network access of the Eora26 downloader by a fake server."""
+    fake = _FakeEora()
+    monkeypatch.setattr(iodownloader.requests, "get", fake.get)
+    monkeypatch.setattr(iodownloader.requests, "post", fake.post)
+    return fake
+
+
+def test_download_eora26_credentials_not_logged(tmp_path, eora):
+    """Eora credentials reach the server but never the download log (#31)."""
+    iodownloader.download_eora26(tmp_path, email=_EORA_EMAIL, password=_EORA_PASSWORD, years=2016)
+
+    assert set(os.listdir(tmp_path)) == {"Eora26_2016_bp.zip", "indices.zip", "download_log.json"}
+    assert (tmp_path / "Eora26_2016_bp.zip").read_bytes() == b"eora data"
+    assert eora.requests == [
+        ("Eora26_2016_bp.zip", {"email": [_EORA_EMAIL], "pass": [_EORA_PASSWORD]}),
+        ("indices.zip", {}),
+    ]
+
+    log = (tmp_path / "download_log.json").read_text()
+    assert "Eora26_2016_bp.zip" in log
+    assert _EORA_PASSWORD not in log
+    assert _EORA_EMAIL not in log
+
+
+def test_download_eora26_credentials_not_in_http_error(tmp_path, eora):
+    """A failed Eora download reports the url without the credentials (#31)."""
+    eora.status_code = 403
+    with pytest.raises(requests.exceptions.HTTPError, match="Eora26_2016_bp.zip") as error:
+        iodownloader.download_eora26(tmp_path, email=_EORA_EMAIL, password=_EORA_PASSWORD, years=2016)
+
+    assert _EORA_PASSWORD not in str(error.value)
+    assert _EORA_EMAIL not in str(error.value)

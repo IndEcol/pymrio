@@ -161,6 +161,7 @@ def _download_urls(
     downlog_handler,
     access_cookie=None,
     headers=HEADERS,
+    params=None,
 ):
     """Save url from url_list to storage_folder.
 
@@ -189,6 +190,12 @@ def _download_urls(
         Header to be passed to the requests.get function fetching the data
         Be default a Firefox, set in the HEADER variable
 
+    params: dict, optional
+        Query parameters passed to the requests.get function fetching the
+        data, e.g. login credentials. They are not part of the urls in
+        url_list and thus never written to the download log or to
+        error messages.
+
 
     Returns
     -------
@@ -207,7 +214,7 @@ def _download_urls(
         # Using requests here - tried with aiohttp but was actually slower
         # Also don’t use shutil.copyfileobj - corrupts zips from Eora
         # req = requests.post(url, stream=True, cookies=access_cookie)
-        req = requests.get(url, stream=True, cookies=access_cookie, headers=headers)
+        req = requests.get(url, params=params, stream=True, cookies=access_cookie, headers=headers)
         if req.status_code != 200:
             raise requests.exceptions.HTTPError(f"HTTP Error {req.status_code} for {url}")
         with open(storage_file, "wb") as lf:
@@ -515,12 +522,11 @@ def download_eora26(storage_folder, email, password, years=None, prices="bp", ov
     if type(prices) is str:
         prices = [prices]
 
+    # Credentials are passed as request parameters instead of being part of
+    # the urls, so they do not end up in the download log or error messages.
     restricted_eora_urls = [
-        f"https://worldmrio.com/ComputationsM/Phase199/Loop082/simplified/Eora26_{yr}_bp.zip?email={email}&pass={password}"
-        for yr in years
+        f"https://worldmrio.com/ComputationsM/Phase199/Loop082/simplified/Eora26_{yr}_bp.zip" for yr in years
     ]
-
-    restricted_eora_urls.append("https://worldmrio.com/ComputationsM/Phase199/Loop082/simplified/indices.zip")
 
     downlog = MRIOMetaData._make_download_log(
         location=storage_folder,
@@ -532,6 +538,14 @@ def download_eora26(storage_folder, email, password, years=None, prices="bp", ov
 
     downlog = _download_urls(
         url_list=restricted_eora_urls,
+        storage_folder=storage_folder,
+        overwrite_existing=overwrite_existing,
+        downlog_handler=downlog,
+        params={"email": email, "pass": password},
+    )
+
+    downlog = _download_urls(
+        url_list=["https://worldmrio.com/ComputationsM/Phase199/Loop082/simplified/indices.zip"],
         storage_folder=storage_folder,
         overwrite_existing=overwrite_existing,
         downlog_handler=downlog,
