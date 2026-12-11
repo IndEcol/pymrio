@@ -1436,34 +1436,35 @@ def convert(
                 _old_index.insert(len(_old_index.columns), bridge.new, new_index_value)
                 df_collected.index = pd.MultiIndex.from_frame(_old_index)
 
-            else:
-                for idx_old_names in df_collected.index.names:
-                    if bridge.orig in idx_old_names:
-                        # rename the index names
-                        if isinstance(df_collected.index, pd.MultiIndex):
-                            df_collected.index = df_collected.index.set_names(bridge.new, level=idx_old_names)
-                        else:
-                            df_collected.index = df_collected.index.set_names(bridge.new, level=None)
+            elif bridge.orig in df_collected.index.names:
+                # exact match of the level name: a substring match would also
+                # rename levels which only contain the name (e.g. 'stressor'
+                # in 'stressor_compartment')
+                # rename the index names
+                if isinstance(df_collected.index, pd.MultiIndex):
+                    df_collected.index = df_collected.index.set_names(bridge.new, level=bridge.orig)
+                else:
+                    df_collected.index = df_collected.index.set_names(bridge.new, level=None)
 
-                        # rename the actual index values: all collected
-                        # entries were fully matched by a row of the current
-                        # map, which all share the same new bridge value.
-                        # Assign it directly (a regex substring replace would
-                        # also rewrite names which only contain an old name,
-                        # see GH #171)
-                        df_collected = df_collected.reset_index(level=bridge.new)
-                        df_collected.loc[:, bridge.new] = df_cur_map.index.get_level_values(bridge.raw)[0]
+                # rename the actual index values: all collected
+                # entries were fully matched by a row of the current
+                # map, which all share the same new bridge value.
+                # Assign it directly (a regex substring replace would
+                # also rewrite names which only contain an old name,
+                # see GH #171)
+                df_collected = df_collected.reset_index(level=bridge.new)
+                df_collected.loc[:, bridge.new] = df_cur_map.index.get_level_values(bridge.raw)[0]
 
-                        # put the index back
-                        if df_collected.index.name is None:
-                            # The case with a single index where the
-                            # previous reset index
-                            # left only a numerical index
-                            df_collected = df_collected.set_index(bridge.new, drop=True, append=False)
-                        else:
-                            df_collected = df_collected.set_index(bridge.new, drop=True, append=True)
+                # put the index back
+                if df_collected.index.name is None:
+                    # The case with a single index where the
+                    # previous reset index
+                    # left only a numerical index
+                    df_collected = df_collected.set_index(bridge.new, drop=True, append=False)
+                else:
+                    df_collected = df_collected.set_index(bridge.new, drop=True, append=True)
 
-                        already_renamed[bridge.orig] = bridge
+                already_renamed[bridge.orig] = bridge
 
         res_collector.append(df_collected.groupby(by=df_collected.index.names).agg(agg_func))
 

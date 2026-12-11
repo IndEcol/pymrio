@@ -717,6 +717,42 @@ def test_convert_regex_metacharacters_escaped():
     pdt.assert_series_equal(res_escaped.sum(), to_conv.sum())
 
 
+def test_convert_level_name_substring():
+    """Only the level with exactly the bridged name is renamed.
+
+    A level whose name contains the bridged name ('stressor_compartment'
+    contains 'stressor') must be kept unchanged.
+    """
+    to_conv = pd.DataFrame(
+        data=[[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]],
+        index=pd.MultiIndex.from_tuples(
+            [("CO2", "air"), ("CH4", "air"), ("CO2", "water")],
+            names=["stressor", "stressor_compartment"],
+        ),
+        columns=pd.Index(["r1", "r2"], name="region"),
+    )
+    char_map = pd.DataFrame(
+        columns=["stressor", "impact__stressor", "factor"],
+        data=[["CO2", "GHG", 1.0], ["CH4", "GHG", 10.0]],
+    )
+
+    for drop in (True, False):
+        res = convert(to_conv, char_map, drop_not_bridged_index=drop)
+        control = convert(
+            to_conv.rename_axis(index={"stressor_compartment": "compartment"}),
+            char_map,
+            drop_not_bridged_index=drop,
+        )
+        if not drop:
+            control = control.rename_axis(index={"compartment": "stressor_compartment"})
+        pdt.assert_frame_equal(res, control)
+
+    res = convert(to_conv, char_map, drop_not_bridged_index=False)
+    assert res.index.names == ["impact", "stressor_compartment"]
+    npt.assert_allclose(res.loc[("GHG", "air")].values, [31.0, 42.0])
+    npt.assert_allclose(res.loc[("GHG", "water")].values, [5.0, 6.0])
+
+
 def test_convert_characterize():
     """Testing the characterization of one table."""
     to_char = pd.DataFrame(
