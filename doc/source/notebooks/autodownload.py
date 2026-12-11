@@ -261,11 +261,13 @@ print(eora_log)
 #
 # 1) years to download by passing ```years=[list of int or str - 4 digits]```
 #
-# 2) force the overwriting of existing files by passing ```overwrite_existing=True```
+# 2) price systems to download by passing ```prices```: ```"bp"``` for basic prices (default), ```"pp"``` for purchaser prices, or ```["bp", "pp"]``` for both
+#
+# 3) force the overwriting of existing files by passing ```overwrite_existing=True```
 #
 # Satellite accounts, however, can not be restricted since they are included in one file.
 #
-# The tables are in basic prices as it is the only price system available to download for Eora26.
+# Basic prices are recommended for environmentally extended IO analysis; purchaser prices are typically used together with household expenditure surveys. Parse the purchaser price tables with ```pymrio.parse_eora26(path, year, price="pp")```.
 
 # ## EXIOBASE download (previous version 1 and 2)
 

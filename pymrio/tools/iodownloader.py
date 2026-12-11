@@ -467,9 +467,9 @@ def download_eora26(storage_folder, email, password, years=None, prices="bp", ov
         only applies to the IO tables because extensions are stored
         by country and not per year.
         The years can be given in 2 or 4 digits.
-    prices: list of str or str
-        If bp (default), download basic price tables.
-        If pp, download purchaser prices. ['bp', 'pp'] possible.
+    prices: str or list of str, optional
+        Price system of the tables: 'bp' for basic prices (default),
+        'pp' for purchaser prices, or ['bp', 'pp'] for both.
     overwrite_existing: boolean, optional
         If False, skip download of file already existing in
         the storage folder (default). Set to True to replace
@@ -477,6 +477,10 @@ def download_eora26(storage_folder, email, password, years=None, prices="bp", ov
     """
     if type(prices) is str:
         prices = [prices]
+    prices = list(prices)
+    unknown_prices = [price for price in prices if price not in ("bp", "pp")]
+    if unknown_prices or not prices:
+        raise ValueError(f"prices must be 'bp', 'pp' or a list of these, got {unknown_prices or prices}")
 
     try:
         os.makedirs(storage_folder)
@@ -526,13 +530,12 @@ def download_eora26(storage_folder, email, password, years=None, prices="bp", ov
         if not 1990 <= int(year) <= 2016:
             raise ValueError("Open data for Eora26 is only avaliable for the years 1990-2016")
 
-    if type(prices) is str:
-        prices = [prices]
-
     # Credentials are passed as request parameters instead of being part of
     # the urls, so they do not end up in the download log or error messages.
     restricted_eora_urls = [
-        f"https://worldmrio.com/ComputationsM/Phase199/Loop082/simplified/Eora26_{yr}_bp.zip" for yr in years
+        f"https://worldmrio.com/ComputationsM/Phase199/Loop082/simplified/Eora26_{yr}_{price}.zip"
+        for yr in years
+        for price in prices
     ]
 
     downlog = MRIOMetaData._make_download_log(

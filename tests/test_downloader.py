@@ -241,6 +241,32 @@ def test_download_eora26_credentials_not_logged(tmp_path, eora):
     assert _EORA_EMAIL not in log
 
 
+@pytest.mark.parametrize(
+    ("prices", "expected"),
+    [
+        ("bp", ["Eora26_2016_bp.zip"]),
+        ("pp", ["Eora26_2016_pp.zip"]),
+        (["pp"], ["Eora26_2016_pp.zip"]),
+        (["bp", "pp"], ["Eora26_2016_bp.zip", "Eora26_2016_pp.zip"]),
+    ],
+)
+def test_download_eora26_prices(tmp_path, eora, prices, expected):
+    """The requested price systems are downloaded (#185)."""
+    iodownloader.download_eora26(tmp_path, email=_EORA_EMAIL, password=_EORA_PASSWORD, years=2016, prices=prices)
+
+    assert [name for name, _ in eora.requests] == [*expected, "indices.zip"]
+    assert set(os.listdir(tmp_path)) == {*expected, "indices.zip", "download_log.json"}
+
+
+@pytest.mark.parametrize("prices", ["xx", ["bp", "purchaser"], []])
+def test_download_eora26_invalid_prices(tmp_path, eora, prices):
+    """Unknown price systems raise before anything is requested."""
+    with pytest.raises(ValueError, match="prices must be"):
+        iodownloader.download_eora26(tmp_path, email=_EORA_EMAIL, password=_EORA_PASSWORD, years=2016, prices=prices)
+
+    assert eora.requests == []
+
+
 def test_download_eora26_credentials_not_in_http_error(tmp_path, eora):
     """A failed Eora download reports the url without the credentials (#31)."""
     eora.status_code = 403

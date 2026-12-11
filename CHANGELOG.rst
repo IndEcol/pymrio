@@ -32,6 +32,9 @@ Unreleased
   the missing regions.
 * Fix the Eora26 downloader writing the account e-mail and password to
   ``download_log.json`` and to error messages (#31).
+* Fix ``download_eora26`` ignoring the ``prices`` parameter: purchaser price
+  tables (``prices="pp"`` or ``["bp", "pp"]``) are now downloaded, and
+  unknown price systems raise a ``ValueError`` (#185).
 * Loading a file which is not a valid zip archive (e.g. an incomplete
   download) now raises a clear ``ReadError`` instead of a
   ``FileNotFoundError`` about ``file_parameters.json``. ``parse_exiobase3``
