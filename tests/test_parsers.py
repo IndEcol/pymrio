@@ -3,6 +3,7 @@
 import os
 import sys
 import warnings
+import zipfile
 
 import numpy as np
 import pandas as pd
@@ -142,6 +143,35 @@ def test_parse_exiobase3_final_demand_extensions(tmp_path, archived, format_name
             assert extension.F_Y is None
         else:
             pdt.assert_frame_equal(extension.F_Y, final_demand, check_dtype=False)
+
+
+@pytest.mark.parametrize("loader", [pymrio.load_all, pymrio.load, pymrio.parse_exiobase3])
+def test_invalid_zip_archive_raises_clear_error(tmp_path, loader):
+    """A file named .zip that is not a zip archive gives a clear error (#130)."""
+    fake_zip = tmp_path / "IOT_2022_pxp.zip"
+    fake_zip.write_text("version https://git-lfs.github.com/spec/v1\n")
+
+    with pytest.raises(pymrio.ReadError, match="is not a valid zip archive"):
+        loader(fake_zip)
+
+
+def test_parse_exiobase3_supply_use_archive_not_supported(tmp_path):
+    """EXIOBASE supply-use archives without file parameters are rejected (#130)."""
+    sut_zip = tmp_path / "MRSUT_2022.zip"
+    with zipfile.ZipFile(sut_zip, mode="w") as zz:
+        zz.writestr("supply.csv", "a,b\n1,2\n")
+        zz.writestr("use.csv", "a,b\n1,2\n")
+
+    with pytest.raises(pymrio.ParserError, match=r"IOT_<year>_<pxp\|ixi>.*supply-use tables"):
+        pymrio.parse_exiobase3(sut_zip)
+
+
+def test_parse_exiobase3_folder_without_file_parameters(tmp_path):
+    """Folders without pymrio file parameters are rejected with a ParserError."""
+    (tmp_path / "supply.csv").write_text("a,b\n1,2\n")
+
+    with pytest.raises(pymrio.ParserError, match="supply-use tables"):
+        pymrio.parse_exiobase3(tmp_path)
 
 
 def test_parse_exio_ext():

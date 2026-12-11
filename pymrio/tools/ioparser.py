@@ -11,12 +11,13 @@ import re
 import warnings
 import zipfile
 from collections import namedtuple
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 # Constants and global variables
-from pymrio.core.constants import PYMRIO_PATH
+from pymrio.core.constants import DEFAULT_FILE_NAMES, PYMRIO_PATH
 from pymrio.core.fileio import load_all
 from pymrio.core.mriosystem import Extension, IOSystem
 from pymrio.tools.iometadata import MRIOMetaData
@@ -661,6 +662,11 @@ def parse_exiobase3(path):
     This parser works with either the compressed zip
     archive as downloaded or the extracted system.
 
+    Only the input-output table archives (IOT_<year>_pxp.zip and
+    IOT_<year>_ixi.zip) or the folders extracted from them are supported.
+    The supply-use tables (MRSUT_<year>.zip) do not contain the pymrio
+    file parameters and can not be parsed with this function.
+
     Note
     ----
     The exiobase 3 parser does so far not include
@@ -677,7 +683,30 @@ def parse_exiobase3(path):
     IOSystem
         A IOSystem with the parsed exiobase 3 data
 
+    Raises
+    ------
+    ParserError
+        If the archive or folder does not contain the pymrio file
+        parameters (e.g. for the EXIOBASE supply-use tables).
+
     """
+    path = Path(path)
+    if zipfile.is_zipfile(str(path)):
+        with zipfile.ZipFile(file=str(path), mode="r") as zz:
+            has_file_para = any(Path(f).name == DEFAULT_FILE_NAMES["filepara"] for f in zz.namelist())
+    elif path.is_dir():
+        has_file_para = (path / DEFAULT_FILE_NAMES["filepara"]).exists()
+    else:
+        has_file_para = True  # leave the error handling for other paths to load_all
+
+    if not has_file_para:
+        raise ParserError(
+            f"No {DEFAULT_FILE_NAMES['filepara']} found in {path}. "
+            "parse_exiobase3 only supports the EXIOBASE 3 input-output table "
+            "archives/folders IOT_<year>_<pxp|ixi>; "
+            "supply-use tables (MRSUT) are not supported."
+        )
+
     io = load_all(path)
     # Older distributions use F_hh for direct final-demand impacts.
     for extension in io.get_extensions(data=True):

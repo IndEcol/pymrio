@@ -249,6 +249,9 @@ def load(path, include_core=True, path_in_arc="", subset=None):
     if not path.exists():
         raise ReadError("Given path does not exist")
 
+    if path.is_file() and not zipfile.is_zipfile(str(path)):
+        raise ReadError(f"{path} is not a valid zip archive (corrupted or incomplete download?)")
+
     file_para = get_file_para(path=path, path_in_arc=path_in_arc)
 
     if file_para.content["systemtype"] == GENERIC_NAMES["iosys"]:
