@@ -214,7 +214,14 @@ def _download_urls(
         # Using requests here - tried with aiohttp but was actually slower
         # Also don’t use shutil.copyfileobj - corrupts zips from Eora
         # req = requests.post(url, stream=True, cookies=access_cookie)
-        req = requests.get(url, params=params, stream=True, cookies=access_cookie, headers=headers)
+        try:
+            req = requests.get(url, params=params, stream=True, cookies=access_cookie, headers=headers)
+        except requests.exceptions.RequestException as err:
+            if not params:
+                raise
+            # The error message contains the full url including the query
+            # parameters (e.g. credentials) - only report the url without them.
+            raise type(err)(f"{type(err).__name__} for {url}") from None
         if req.status_code != 200:
             raise requests.exceptions.HTTPError(f"HTTP Error {req.status_code} for {url}")
         with open(storage_file, "wb") as lf:

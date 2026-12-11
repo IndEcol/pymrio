@@ -212,6 +212,15 @@ def test_invalid_zip_archive_raises_clear_error(tmp_path, loader):
         loader(fake_zip)
 
 
+def test_non_zip_file_raises_clear_error(tmp_path):
+    """A file which is neither a zip archive nor a folder gives a clear error."""
+    not_a_system = tmp_path / "IOT_2022_pxp.txt"
+    not_a_system.write_text("not a pymrio system")
+
+    with pytest.raises(pymrio.ReadError, match="neither a zip archive nor a folder"):
+        pymrio.load_all(not_a_system)
+
+
 def test_parse_exiobase3_supply_use_archive_not_supported(tmp_path):
     """EXIOBASE supply-use archives without file parameters are rejected (#130)."""
     sut_zip = tmp_path / "MRSUT_2022.zip"

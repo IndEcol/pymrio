@@ -250,7 +250,9 @@ def load(path, include_core=True, path_in_arc="", subset=None):
         raise ReadError("Given path does not exist")
 
     if path.is_file() and not zipfile.is_zipfile(str(path)):
-        raise ReadError(f"{path} is not a valid zip archive (corrupted or incomplete download?)")
+        if path.suffix.lower() == ".zip":
+            raise ReadError(f"{path} is not a valid zip archive (corrupted or incomplete download?)")
+        raise ReadError(f"{path} is a file but neither a zip archive nor a folder with a pymrio system")
 
     file_para = get_file_para(path=path, path_in_arc=path_in_arc)
 

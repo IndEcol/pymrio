@@ -249,3 +249,18 @@ def test_download_eora26_credentials_not_in_http_error(tmp_path, eora):
 
     assert _EORA_PASSWORD not in str(error.value)
     assert _EORA_EMAIL not in str(error.value)
+
+
+def test_download_eora26_credentials_not_in_connection_error(tmp_path, eora, monkeypatch):
+    """A connection error reports the url without the credentials (#31)."""
+
+    def failing_get(url, params=None, **kwargs):
+        full_url = requests.Request("GET", url, params=params).prepare().url
+        raise requests.exceptions.ConnectionError(f"Max retries exceeded with url: {full_url}")
+
+    monkeypatch.setattr(iodownloader.requests, "get", failing_get)
+    with pytest.raises(requests.exceptions.ConnectionError, match="Eora26_2016_bp.zip") as error:
+        iodownloader.download_eora26(tmp_path, email=_EORA_EMAIL, password=_EORA_PASSWORD, years=2016)
+
+    assert _EORA_PASSWORD not in str(error.value)
+    assert "%40" not in str(error.value)

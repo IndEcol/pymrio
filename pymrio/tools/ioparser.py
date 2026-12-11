@@ -665,7 +665,7 @@ def parse_exiobase3(path):
     Only the input-output table archives (IOT_<year>_pxp.zip and
     IOT_<year>_ixi.zip) or the folders extracted from them are supported.
     The supply-use tables (MRSUT_<year>.zip) do not contain the pymrio
-    file parameters and can not be parsed with this function.
+    file parameters and cannot be parsed with this function.
 
     Note
     ----
@@ -688,6 +688,9 @@ def parse_exiobase3(path):
     ParserError
         If the archive or folder does not contain the pymrio file
         parameters (e.g. for the EXIOBASE supply-use tables).
+    ReadError
+        If path is an existing file but not a valid zip archive
+        (e.g. a corrupted or incomplete download).
 
     """
     path = Path(path)
@@ -704,7 +707,8 @@ def parse_exiobase3(path):
             f"No {DEFAULT_FILE_NAMES['filepara']} found in {path}. "
             "parse_exiobase3 only supports the EXIOBASE 3 input-output table "
             "archives/folders IOT_<year>_<pxp|ixi>; "
-            "supply-use tables (MRSUT) are not supported."
+            "supply-use tables (MRSUT) are not supported. For an extracted "
+            "archive, pass the folder which contains the file parameters."
         )
 
     io = load_all(path)
