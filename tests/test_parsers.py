@@ -1,6 +1,7 @@
 """Tests the parsing of different MRIOs."""
 
 import os
+import re
 import shutil
 import sys
 import warnings
@@ -322,6 +323,32 @@ def test_parse_wiod_uppercase_file_names(tmp_path):
 
     pdt.assert_frame_equal(ww_upper.Z, ww_mock.Z)
     pdt.assert_frame_equal(ww_upper.AIR.F, ww_mock.AIR.F)
+
+
+def test_oecd_2016_discrepancy_removed():
+    """The OECD 2016 discrepancy column is removed, so the system can be aggregated."""
+    oecd_file = os.path.join(testpath, "mock_mrios", "oecd_mock", "ICIO2016_2003.csv")
+    raw = pd.read_csv(oecd_file, index_col=0)
+    oecd = pymrio.parse_oecd(path=oecd_file)
+
+    assert "ALL" not in oecd.Y.columns.get_level_values("region")
+    assert "DISC" not in oecd.Y.columns.get_level_values("category")
+    assert "DISC" not in oecd.factor_inputs.F_Y.columns.get_level_values("category")
+    assert set(oecd.Y.columns.get_level_values("region")) == set(oecd.get_regions())
+
+    removed = [entry for entry in oecd.meta.modification_history if "statistical discrepancy" in entry]
+    assert len(removed) == 1
+    recorded_fd, recorded_fi = (float(val) for val in re.findall(r"total (\S+) Million USD", removed[0]))
+    factor_rows = raw.index.str.fullmatch("TLS|VA") | raw.index.str.contains("VALU|TAX")
+    io_rows = ~factor_rows & ~raw.index.isin(["OUT", "OUTPUT"])
+    assert recorded_fd == pytest.approx(raw.loc[io_rows, "DISC"].sum())
+    assert recorded_fi == pytest.approx(raw.loc[factor_rows, "DISC"].sum())
+
+    oecd.calc_all()
+    agg = oecd.copy().aggregate(region_agg="global")
+    assert agg.get_regions().tolist() == ["global"]
+    assert agg.Y.to_numpy().sum() == pytest.approx(oecd.Y.to_numpy().sum())
+    assert agg.factor_inputs.D_cba.to_numpy().sum() == pytest.approx(oecd.factor_inputs.D_cba.to_numpy().sum())
 
 
 def test_oecd_2016():

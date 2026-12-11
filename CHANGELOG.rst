@@ -74,6 +74,11 @@ Unreleased
   ``IOSystem(year=...)``, ``parse_oecd``, ``parse_wiod``, ``parse_gloria`` and
   ``parse_exiobase3`` (from the ``IOT_<year>_<system>`` name). ``IOSystem``
   also keeps the ``price`` argument (#18).
+* ``parse_oecd`` removes the statistical discrepancy column (``DISC``) of the
+  2016 OECD ICIO release from the final demand and the factor inputs, and
+  records the removed amounts in the meta data. It was stored as final demand
+  of a pseudo-region ``ALL``, which made ``aggregate`` fail. The total output
+  calculated from Z and Y now excludes the discrepancy.
 * Close the input files of the WIOD and EXIOBASE 2 parsers, and replace
   deprecated pandas and docutils calls.
 

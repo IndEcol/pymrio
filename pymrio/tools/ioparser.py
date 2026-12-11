@@ -1483,6 +1483,12 @@ def parse_oecd(path, year=None):
     II) If a given storage folder contains both releases, the datafile
     must be specified in the 'path' parameter.
 
+    III) The statistical discrepancy column (DISC) of the 2016 release is not
+    assigned to any region and is removed from the final demand and factor
+    inputs. The removed amounts are recorded in the meta data. Thus, the
+    total output x calculated from Z and Y differs from the original
+    output by the discrepancy.
+
     Parameters
     ----------
     path: str or pathlib.Path
@@ -1597,12 +1603,23 @@ def parse_oecd(path, year=None):
     Z.index = Z_index
     Z.columns = Z_columns
 
+    # The statistical discrepancy (DISC, in the 2016 release) is a single
+    # column without a region. It is no final demand of a region and breaks
+    # the region x category structure of Y (e.g. for aggregate), so it is
+    # removed and the amount is recorded in the meta data.
+    disc_cols = [col for col in Y.columns if "_" not in col]
+    if disc_cols:
+        meta_rec._add_modify(
+            f"Removed the statistical discrepancy column(s) {disc_cols} from the final demand "
+            f"(total {Y[disc_cols].to_numpy().sum()} {mon_unit}) and the factor inputs "
+            f"(total {F_Y_factor_input[disc_cols].to_numpy().sum()} {mon_unit})"
+        )
+        Y = Y.drop(columns=disc_cols)
+        F_Y_factor_input = F_Y_factor_input.drop(columns=disc_cols)
+
     _midx = []
     for orig_idx in Y.columns:
         entries = orig_idx.split("_")
-        if len(entries) == 1:
-            # Capturing the discrepancy column
-            entries = ["ALL", entries[0]]
         if entries[1] in Z.index.get_level_values("region").unique():
             # Fixing the reversed indexing in the 2016 ICIO version
             entries = [entries[1], entries[0]]
