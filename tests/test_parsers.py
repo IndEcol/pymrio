@@ -1,6 +1,7 @@
 """Tests the parsing of different MRIOs."""
 
 import os
+import shutil
 import sys
 import warnings
 import zipfile
@@ -308,6 +309,19 @@ def test_parse_wiod():
 
     assert ww_file.AIR.F_Y.loc["NOX", ("LUX", "c37")] == 999
     assert ww_file.SEA.F.loc["EMP", ("RoW", "19")] == 0
+
+
+def test_parse_wiod_uppercase_file_names(tmp_path):
+    """WIOT files with uppercase names (as on Dataverse) are found by year (GH #83)."""
+    wiod_mockpath = Path(testpath) / "mock_mrios" / "wiod_mock"
+    shutil.copytree(wiod_mockpath, tmp_path, dirs_exist_ok=True)
+    (tmp_path / "wiot09_row_sep12.xlsx").rename(tmp_path / "WIOT09_ROW_Sep12.XLSX")
+
+    ww_upper = pymrio.parse_wiod(path=tmp_path, year=2009)
+    ww_mock = pymrio.parse_wiod(path=wiod_mockpath, year=2009)
+
+    pdt.assert_frame_equal(ww_upper.Z, ww_mock.Z)
+    pdt.assert_frame_equal(ww_upper.AIR.F, ww_mock.AIR.F)
 
 
 def test_oecd_2016():

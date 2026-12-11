@@ -877,7 +877,9 @@ def parse_wiod(path, year=None, names=("isic", "c_codes"), popvector=None):
         wiot_file_list = [
             fl
             for fl in os.listdir(path)
-            if (fl[:6] == wiot_start + year_two_digit and os.path.splitext(fl)[1] == wiot_ext)
+            # case-insensitive: the WIOD archive on Dataverse uses
+            # uppercase names (WIOT09_ROW_Sep12.xlsx)
+            if (fl[:6].lower() == wiot_start + year_two_digit and os.path.splitext(fl)[1].lower() == wiot_ext)
         ]
         if len(wiot_file_list) != 1:
             raise ParserError(
