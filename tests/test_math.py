@@ -9,6 +9,8 @@ import pandas as pd
 import pandas.testing as pdt
 import pytest
 
+import pymrio
+
 TESTPATH = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.join(TESTPATH, ".."))
 
@@ -32,6 +34,7 @@ from pymrio.tools.iomath import calc_x_diag  # noqa
 from pymrio.tools.iomath import calc_x_from_L  # noqa
 from pymrio.tools.iomath import calc_Z  # noqa
 from pymrio.tools.ioutil import diagonalize_columns_to_sectors  # noqa
+from pymrio.tools.ioutil import set_dom_block  # noqa
 
 
 # test data
@@ -881,3 +884,48 @@ def test_calc_accounts_nan_in_domestic_block():
         x_trade.loc[reg, reg] = 0
     pdt.assert_frame_equal(D_imp, pd.DataFrame(S @ x_trade), check_exact=False, rtol=1e-12)
     pdt.assert_frame_equal(D_exp, calc_F(S, x_trade.sum(axis=1)), check_exact=False, rtol=1e-12)
+
+
+@pytest.mark.parametrize("dtype", ["float64", "mixed"])
+def test_set_dom_block_region_missing_from_columns(dtype):
+    """Row regions without columns are left as they are and add no columns, on both paths."""
+    idx = pd.MultiIndex.from_product([["r1", "r2", "r3"], ["s1", "s2"]], names=["region", "sector"])
+    cols = pd.MultiIndex.from_product([["r2", "r3"], ["c1", "c2"]], names=["region", "category"])
+    df = pd.DataFrame(np.arange(24, dtype=float).reshape(6, 4) + 1, index=idx, columns=cols)
+    if dtype == "mixed":
+        df = df.astype({("r3", "c2"): "int64"})  # takes the pandas path
+    expected = df.copy()
+    expected.iloc[2:4, 0:2] = 0
+    expected.iloc[4:6, 2:4] = 0
+
+    res = set_dom_block(df)
+
+    pdt.assert_index_equal(res.columns, df.columns)
+    pdt.assert_frame_equal(res, expected)
+
+
+def test_calc_all_with_region_subset_in_Y():
+    """Y restricted to some regions gives traded accounts on the D_cba columns, without NaNs."""
+    io = pymrio.load_test()
+    io.Y = io.Y.loc[:, ["reg2", "reg3"]]
+    io.calc_all()
+    D_cba = io.emissions.D_cba
+    D_pba = io.emissions.D_pba
+    D_imp = io.emissions.D_imp
+    D_exp = io.emissions.D_exp
+
+    pdt.assert_index_equal(D_imp.columns, D_cba.columns)
+    assert not D_imp.isna().any().any()
+    assert not D_exp.isna().any().any()
+
+    x_trade = calc_x_diag(io.L, io.Y.T.groupby(level="region", sort=False).sum().T)
+    for reg in ["reg2", "reg3"]:
+        x_trade.loc[reg, reg] = 0
+    pdt.assert_frame_equal(D_imp, pd.DataFrame(io.emissions.S @ x_trade), check_exact=False, rtol=1e-12)
+    # fp = terr + imp - exp on the total level
+    pdt.assert_series_equal(
+        D_cba.sum(axis=1),
+        D_pba.sum(axis=1) + D_imp.sum(axis=1) - D_exp.sum(axis=1),
+        check_exact=False,
+        rtol=1e-10,
+    )
