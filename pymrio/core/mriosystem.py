@@ -2156,6 +2156,8 @@ class IOSystem(_BaseSystem):
                 system=system,
                 version=version,
             )
+            self.meta.change_meta("year", year)
+            self.meta.change_meta("price", price)
 
         if not getattr(self.meta, "name", None):
             self.meta.change_meta("name", "IO")

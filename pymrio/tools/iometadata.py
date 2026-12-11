@@ -334,6 +334,11 @@ class MRIOMetaData:
         """Return version."""
         return self._content["version"]
 
+    @property
+    def year(self):
+        """Return the year of the MRIO data (None if not known)."""
+        return self._content.get("year")
+
     def change_meta(self, para, new_value, log=True):
         """Change the meta data.
 

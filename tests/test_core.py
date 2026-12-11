@@ -1348,6 +1348,14 @@ def test_calc_system_recalc_M_from_D_cba(fix_testmrio):
     pdt.assert_frame_equal(tt.emissions.M, M_ref)
 
 
+def test_iosystem_year_price_in_meta():
+    """Year and price passed to IOSystem are stored in the metadata (GH #18)."""
+    io = pymrio.IOSystem(year=2011, price="current")
+    assert io.meta.year == 2011
+    assert io.meta.metadata["price"] == "current"
+    assert pymrio.IOSystem().meta.year is None
+
+
 def test_find(fix_testmrio):
     """Test finding things."""
     tt = fix_testmrio.testmrio

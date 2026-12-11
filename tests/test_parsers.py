@@ -430,6 +430,23 @@ def test_parse_gloria():
                         construct=construct,
                     )
                     gloria.calc_all()
+                    assert gloria.meta.year == 2022
+
+
+def test_parsers_store_year():
+    """The parsed year is stored in the metadata (GH #18)."""
+    mock = Path(testpath) / "mock_mrios"
+    assert pymrio.parse_oecd(mock / "oecd_mock" / "ICIO2016_2003.csv").meta.year == 2003
+    assert pymrio.parse_oecd(mock / "oecd_mock", year=2003).meta.metadata["year"] == 2003
+    assert pymrio.parse_wiod(mock / "wiod_mock", year=2009).meta.year == 2009
+
+
+def test_parse_exio3_year_from_name(tmp_path):
+    """parse_exiobase3 takes the year from the IOT_<year>_<system> name (GH #18)."""
+    exio3_path = tmp_path / "IOT_2011_pxp"
+    shutil.copytree(Path(testpath) / "mock_mrios" / "exio3_mock", exio3_path)
+    assert pymrio.parse_exiobase3(exio3_path).meta.year == 2011
+    assert pymrio.parse_exiobase3(Path(testpath) / "mock_mrios" / "exio3_mock").meta.year is None
 
 
 if __name__ == "__main__":

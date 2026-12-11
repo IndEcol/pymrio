@@ -712,6 +712,11 @@ def parse_exiobase3(path):
         )
 
     io = load_all(path)
+    if not io.meta.year:
+        # the year is only given in the name of the archive/folder (IOT_2011_pxp)
+        year_match = re.match(r"IOT_(\d{4})_", path.name)
+        if year_match:
+            io.meta.change_meta("year", int(year_match.group(1)))
     # Older distributions use F_hh for direct final-demand impacts.
     for extension in io.get_extensions(data=True):
         if hasattr(extension, "F_hh"):
@@ -930,6 +935,8 @@ def parse_wiod(path, year=None, names=("isic", "c_codes"), popvector=None):
     wiot_year = wiot_data.iloc[wiot_meta["year"], wiot_meta["col"]][-4:]
     wiot_iosystem = wiot_data.iloc[wiot_meta["iosystem"], wiot_meta["col"]].rstrip(")").lstrip("(")
     meta_rec.change_meta("system", wiot_iosystem)
+    if wiot_year.isdigit():
+        meta_rec.change_meta("year", int(wiot_year))
     _wiot_unit = wiot_data.iloc[wiot_meta["unit"], wiot_meta["col"]].rstrip(")").lstrip("(")
 
     # remove meta data, empty rows, total column
@@ -1536,6 +1543,8 @@ def parse_oecd(path, year=None):
         version=oecd_version,
         system="IxI",  # base don the readme
     )
+    if oecd_year.isdigit():
+        meta_rec.change_meta("year", int(oecd_year))
 
     oecd_raw = pd.read_csv(oecd_file, sep=",", index_col=0).fillna(0)
     meta_rec._add_fileio(f"OECD data parsed from {oecd_file}")
@@ -2017,6 +2026,7 @@ def parse_gloria_sut(path, year, version=59, price="bp", country_names="gloria")
         mrio_is_zip = False
 
     meta_rec = MRIOMetaData(location=root_path)
+    meta_rec.change_meta("year", int(year))
     gloria_data_sut = {}
 
     if mrio_is_zip:
