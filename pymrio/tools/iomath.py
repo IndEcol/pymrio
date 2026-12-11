@@ -334,8 +334,8 @@ def calc_S(F, x):
 def calc_S_Y(F_Y, y):
     """Calculate extensions/factor inputs coefficients for the final demand.
 
-    Note:
-    ----
+    Notes
+    -----
     F_Y will be restricted to the item available in y for the calculation. This
     allows to use a subset of Y (just some regions for example) to be used for
     the calculations. Only works when using pandas DataFrames/Series.
@@ -387,8 +387,8 @@ def calc_F(S, x):
 def calc_F_Y(S_Y, y):
     """Calc total direct impacts from the impact coefficients of final demand.
 
-    Note:
-    ----
+    Notes
+    -----
     S_Y will be restricted to the item available in y for the calculation. This
     allows to use a subset of Y (just some regions for example) to be used for
     the calculations. Only works when using pandas DataFrames/Series.

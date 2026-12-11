@@ -64,7 +64,7 @@ def load_all(path, include_core=True, subfolders=None, path_in_arc=None, subset=
     subfolders: list of pathlib.Path or string, optional
         By default (subfolders=None), all subfolders in path containing a json
         parameter file (as defined in DEFAULT_FILE_NAMES['filepara']:
-        metadata.json) are parsed. If only a subset should be used, pass a list
+        file_parameters.json) are parsed. If only a subset should be used, pass a list
         of names of subfolders. These can either be strings specifying direct
         subfolders of path, or absolute/relative path if the extensions are
         stored at a different location. Both modes can be mixed. If the data
@@ -203,7 +203,7 @@ def load(path, include_core=True, path_in_arc="", subset=None):
     """Load a IOSystem or Extension previously saved with pymrio.
 
     This function can be used to load a IOSystem or Extension specified in a
-    metadata file (as defined in DEFAULT_FILE_NAMES['filepara']: metadata.json)
+    parameter file (as defined in DEFAULT_FILE_NAMES['filepara']: file_parameters.json)
 
     The format of DataFrames (tables) are determined by the file extension.
     Avaialble formats are defined in constant.py - STORAGE_FORMAT.

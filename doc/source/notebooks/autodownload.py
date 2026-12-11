@@ -44,7 +44,7 @@ exio_downloadlog = pymrio.download_exiobase3(
 # download all available files.
 
 # The function returns a log of the download data (which is stored in ```download_log.json``` in the download folder).
-# You can inspect the meta data by:
+# You can inspect the download log by:
 
 # + jupyter={"outputs_hidden": false}
 print(exio_downloadlog)
@@ -112,8 +112,8 @@ wiod_folder = "/tmp/mrios/autodownload/WIOD2013"
 
 wiod_meta = pymrio.download_wiod2013(storage_folder=wiod_folder)
 
-# The function returns the meta data for the release (which is stored in ```metadata.json``` in the download folder).
-# You can inspect the meta data by:
+# The function returns the download log for the release (which is stored in ```download_log.json``` in the download folder).
+# You can inspect the download log by:
 
 # + jupyter={"outputs_hidden": false}
 print(wiod_meta)

@@ -122,7 +122,7 @@ exio2 = pymrio.parse_exiobase2(
 exio3 = pymrio.parse_exiobase3(path="/tmp/mrios/exio3/zip/exiobase3.4_iot_2009_pxp.zip")
 
 # %% [markdown]
-# Currently, no characterization or population vectors are provided for EXIOBASE 3.
+# EXIOBASE 3 includes characterized impacts (extension *impacts*) but no population data. To calculate the per capita accounts (e.g. *D_cba_cap*), assign a population DataFrame (one row, one column per region) to *exio3.population* before calling *calc_all*.
 
 # %% [markdown]
 # For the rest of the tutorial, we use *exio2*; deleting *exio1* and *exio3* to free some memory:

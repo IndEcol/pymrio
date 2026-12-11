@@ -215,7 +215,6 @@ numpy array.
    calc_e
    calc_x_diag
    calc_accounts
-   recalc_M
    calc_gross_trade
 
 
