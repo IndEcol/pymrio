@@ -6,11 +6,11 @@ channels:
 dependencies: 
   # core
   - python >= 3.10
-  - pandas >= 2.1
+  - pandas >= 2.2
   - numpy
   - pyarrow >= 11
   - requests >= 2.18
-  - xlrd > 1.1.0 
+  - python-calamine >= 0.1.7
   - openpyxl
   # - openpyxl >= 3.0.6, < 3.1.1
   - docutils >= 0.14

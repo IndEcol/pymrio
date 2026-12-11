@@ -8,6 +8,10 @@ Unreleased
 * Drop support for Python 3.9 (end of life); pymrio now requires Python 3.10
   or newer. Tests run on Python 3.10 to 3.15, and on the upcoming 3.16
   release as a non-blocking check.
+* Replace the ``xlrd`` dependency by ``python-calamine``: all Excel files are
+  read with the calamine engine, which becomes the default in pandas 4 and
+  also reads the legacy ``.xls`` files of the WIOD environmental accounts.
+  pymrio now requires pandas >= 2.2.
 * Deprecate the Eora support: ``download_eora26`` and ``parse_eora26`` now
   emit a ``FutureWarning`` and will be removed in a future release. Eora is
   not an open database (Eora26 requires registration and the new Eora system a

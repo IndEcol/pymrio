@@ -39,6 +39,9 @@ class ParserWarning(UserWarning):
     pass
 
 
+# engine for all Excel files (xls and xlsx); calamine becomes the pandas default in pandas 4
+EXCEL_ENGINE = "calamine"
+
 IDX_NAMES = {
     "Z_col": ["region", "sector"],
     "Z_row": ["region", "sector"],
@@ -546,6 +549,7 @@ def parse_exiobase2(path, charact=True, popvector="exio2"):
                     sheet_name=Qname,
                     skiprows=list(range(0, Q_head_row[Qname])),
                     header=None,
+                    engine=EXCEL_ENGINE,
                 )
                 for Qname in Qsheets
             }
@@ -567,6 +571,7 @@ def parse_exiobase2(path, charact=True, popvector="exio2"):
                                 sheet_name=Qname,
                                 skiprows=list(range(0, Q_head_row[Qname])),
                                 header=None,
+                                engine=EXCEL_ENGINE,
                             )
 
             else:
@@ -576,6 +581,7 @@ def parse_exiobase2(path, charact=True, popvector="exio2"):
                         sheet_name=Qname,
                         skiprows=list(range(0, Q_head_row[Qname])),
                         header=None,
+                        engine=EXCEL_ENGINE,
                     )
                     for Qname in Qsheets
                 }
@@ -930,7 +936,7 @@ def parse_wiod(path, year=None, names=("isic", "c_codes"), popvector=None):
 
     # Wiod has an unfortunate file structure with overlapping metadata and
     # header. In order to deal with that first the full file is read.
-    wiot_data = pd.read_excel(wiot_file, sheet_name=wiot_sheet, header=None)
+    wiot_data = pd.read_excel(wiot_file, sheet_name=wiot_sheet, header=None, engine=EXCEL_ENGINE)
 
     meta_rec._add_fileio(f"WIOD data parsed from {wiot_file}")
     # get meta data
@@ -1218,7 +1224,7 @@ def _read_wiod_env_sheet(pf_env, pff_read, year):
             source = stack.enter_context(rf_zip.open(pff_read))
         else:
             source = os.path.join(pf_env, pff_read)
-        ff_excel = stack.enter_context(pd.ExcelFile(source))
+        ff_excel = stack.enter_context(pd.ExcelFile(source, engine=EXCEL_ENGINE))
         if str(year) not in ff_excel.sheet_names:
             return None
         return pd.read_excel(ff_excel, sheet_name=str(year), index_col=None, header=0)
@@ -1401,7 +1407,7 @@ def __get_WIOD_SEA_extension(root_path, year, data_sheet="DATA"):
         # read data
         sea_file = os.path.join(_SEA_folder, sorted(sea_folder_content)[0])
 
-        df_sea = pd.read_excel(sea_file, sheet_name=data_sheet, header=0, index_col=[0, 1, 2, 3])
+        df_sea = pd.read_excel(sea_file, sheet_name=data_sheet, header=0, index_col=[0, 1, 2, 3], engine=EXCEL_ENGINE)
 
         # fix years
         ic_sea = df_sea.columns.tolist()
@@ -2077,14 +2083,14 @@ def parse_gloria_sut(path, year, version=59, price="bp", country_names="gloria")
 
     # And finally the labels
     gloria_meta_path = glob.glob(os.path.join(path, f"GLORIA_ReadMe_0{str(version_readme)}.xlsx"))[0]
-    regions = pd.read_excel(gloria_meta_path, sheet_name="Regions")[country_col]
-    sectors = pd.read_excel(gloria_meta_path, sheet_name="Sectors")["Sector_names"]
+    regions = pd.read_excel(gloria_meta_path, sheet_name="Regions", engine=EXCEL_ENGINE)[country_col]
+    sectors = pd.read_excel(gloria_meta_path, sheet_name="Sectors", engine=EXCEL_ENGINE)["Sector_names"]
 
-    va_fd_sheet = pd.read_excel(gloria_meta_path, sheet_name="Value added and final demand")
+    va_fd_sheet = pd.read_excel(gloria_meta_path, sheet_name="Value added and final demand", engine=EXCEL_ENGINE)
     fd_cats = va_fd_sheet["Final_demand_names"].to_list()
     va_cats = va_fd_sheet["Value_added_names"].to_list()
 
-    satellite_cats = pd.read_excel(gloria_meta_path, sheet_name="Satellites")
+    satellite_cats = pd.read_excel(gloria_meta_path, sheet_name="Satellites", engine=EXCEL_ENGINE)
 
     system = ["Industry", "Product"]
 
