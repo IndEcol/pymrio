@@ -794,6 +794,12 @@ def download_gloria(
 ):
     """Download Gloria databases files.
 
+    Note
+    ----
+    This function is disabled and raises a ``NotImplementedError``, because
+    the upstream download interface has changed. Download GLORIA manually
+    from https://ielab.info/labs/ielab-gloria.
+
     Parameters
     ----------
     urls: dict, optional
@@ -810,8 +816,7 @@ def download_gloria(
         the databases of all available years will be downloaded
 
     version: int or str, option
-        The wanted version of Gloria database, if not specified
-        the database of the latest version will be downloaded
+        The wanted version of Gloria database (default 57)
 
     overwrite_existing: boolean, optional
         If False, skip download of file already existing in

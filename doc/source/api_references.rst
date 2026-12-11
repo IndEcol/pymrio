@@ -24,7 +24,7 @@ Download MRIO databases
 ===========================
 
 Download publicly EE MRIO databases from the web.
-This is currently implemented for EXIOBASE_ 3, WIOD_, OECD_ICIO_ and GLORIA
+This is currently implemented for EXIOBASE_ 3, WIOD_ and OECD_ICIO_
 (EXIOBASE_ versions 1 and 2 require registration before downloading).
 
 

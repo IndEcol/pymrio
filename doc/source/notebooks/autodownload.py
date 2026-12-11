@@ -237,33 +237,6 @@ print(log_2021)
 
 # ## GLORIA download
 
-# The Global Resource Input Output Assessment (GLORIA) database are available to download through a dropbox folder [GLORIA database.](https://www.dropbox.com/sh/o4fxq94n7grvdbk/AABhKvEVx0UuMvz4dQ4NlWC8a?d) There is no specific licence given for the this database.
-#
-# Currently (as per May 2024), there are five available versions 53, 54, 55, 57 and 59 (Release 056 was only
-# distributed to a limited number of users for feedback).
-#
-
-# The download function can (as per April 2023) download all four versions
-
-# To download, start with:
-
-import pymrio
-
-# Define a folder for storing the data
-
-gloria_folder = "/tmp/mrios/autodownload/GLORIA2014"
-
-# And start the download with (this will take a couple of minutes):
-
-gloria_log_2014 = pymrio.download_gloria(storage_folder=gloria_folder)
-
-# The function returns the download log data for the release (which is stored in ```download_log.json``` in the download folder).
-# You can inspect the log data by:
-
-print(gloria_log_2014)
-
-# By default the function downloads all years for the final release (59 as per May 2024), but the year and version can be specified by passing them to the function
-
-gloria_log_v053_2012 = pymrio.download_gloria(gloria_folder, year=2012, version=53)
-
-
+# The GLORIA downloader ```pymrio.download_gloria``` is disabled since pymrio 0.7.0, because the upstream download interface has changed.
+# GLORIA has to be downloaded manually from the [IELab GLORIA page](https://ielab.info/labs/ielab-gloria).
+# See the [GLORIA notebook](working_with_gloria.ipynb) for parsing the downloaded files.
