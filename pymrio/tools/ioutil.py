@@ -1286,6 +1286,17 @@ def convert(
         - One column "factor", which gives the multiplication factor for the
           conversion. If it is missing, it is set to 1.
 
+        - The entries of the constraining columns are regular expressions
+          which must match the whole entry of df_orig (fullmatch). This
+          allows to match several entries with one row (e.g. 'Emis.*'), but
+          literal names containing regex metacharacters (e.g. '(', ')', '.',
+          '+', '*', '?', '[') do not necessarily match themselves. For
+          example, 'Crops - Fibres (incl. cotton)' does not match the
+          identical stressor name, and its values are silently dropped from
+          the result. Escape such literal names before the conversion, e.g.
+          ``df_map["stressor"] = df_map["stressor"].map(re.escape)``.
+          The entries of the bridge columns (new names) are used literally.
+
 
         This is better explained with an example.
         Assuming a original dataframe df_orig with
@@ -1435,14 +1446,14 @@ def convert(
                         else:
                             df_collected.index = df_collected.index.set_names(bridge.new, level=None)
 
-                        # rename the actual index values
+                        # rename the actual index values: all collected
+                        # entries were fully matched by a row of the current
+                        # map, which all share the same new bridge value.
+                        # Assign it directly (a regex substring replace would
+                        # also rewrite names which only contain an old name,
+                        # see GH #171)
                         df_collected = df_collected.reset_index(level=bridge.new)
-                        for row in df_cur_map.reset_index().iterrows():
-                            new_row_name = row[1][bridge.raw]
-                            old_row_name = row[1][bridge.orig]
-                            df_collected.loc[:, bridge.new] = df_collected.loc[:, bridge.new].str.replace(
-                                pat=old_row_name, repl=new_row_name, regex=True
-                            )
+                        df_collected.loc[:, bridge.new] = df_cur_map.index.get_level_values(bridge.raw)[0]
 
                         # put the index back
                         if df_collected.index.name is None:

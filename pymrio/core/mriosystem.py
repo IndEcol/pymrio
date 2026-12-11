@@ -1917,6 +1917,17 @@ class Extension(_BaseSystem):
             - One column "factor", which gives the multiplication factor for the
             conversion. If it is missing, it is set to 1.
 
+            - The entries of the constraining columns are regular expressions
+            which must match the whole entry of df_orig (fullmatch). This
+            allows to match several entries with one row (e.g. 'Emis.*'), but
+            literal names containing regex metacharacters (e.g. '(', ')', '.',
+            '+', '*', '?', '[') do not necessarily match themselves. For
+            example, 'Crops - Fibres (incl. cotton)' does not match the
+            identical stressor name, and its values are silently dropped from
+            the result. Escape such literal names before the conversion, e.g.
+            ``df_map["stressor"] = df_map["stressor"].map(re.escape)``.
+            The entries of the bridge columns (new names) are used literally.
+
 
             This is better explained with an example.
             Assuming a original dataframe df_orig with
@@ -3291,6 +3302,19 @@ class IOSystem(_BaseSystem):
             - One column "factor", which gives the multiplication factor for
               the conversion. If it is missing, it is set to 1.
 
+            - The entries of the constraining columns are regular expressions
+              which must match the whole entry of df_orig (fullmatch). This
+              allows to match several entries with one row (e.g. 'Emis.*'),
+              but literal names containing regex metacharacters (e.g. '(',
+              ')', '.', '+', '*', '?', '[') do not necessarily match
+              themselves. For example, 'Crops - Fibres (incl. cotton)' does
+              not match the identical stressor name, and its values are
+              silently dropped from the result. Escape such literal names
+              before the conversion, e.g.
+              ``df_map["stressor"] = df_map["stressor"].map(re.escape)``.
+              The entries of the bridge columns (new names) are used
+              literally.
+
             This is better explained with an example.
 
             Assuming a original dataframe df_orig with
@@ -3685,6 +3709,17 @@ def extension_convert(
 
         - One column "factor", which gives the multiplication factor for the
           conversion. If it is missing, it is set to 1.
+
+        - The entries of the constraining columns are regular expressions
+          which must match the whole entry of df_orig (fullmatch). This
+          allows to match several entries with one row (e.g. 'Emis.*'), but
+          literal names containing regex metacharacters (e.g. '(', ')', '.',
+          '+', '*', '?', '[') do not necessarily match themselves. For
+          example, 'Crops - Fibres (incl. cotton)' does not match the
+          identical stressor name, and its values are silently dropped from
+          the result. Escape such literal names before the conversion, e.g.
+          ``df_map["stressor"] = df_map["stressor"].map(re.escape)``.
+          The entries of the bridge columns (new names) are used literally.
 
         This is better explained with an example.
 
