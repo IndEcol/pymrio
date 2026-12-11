@@ -632,7 +632,7 @@ def parse_exiobase2(path, charact=True, popvector="exio2"):
         )
         impact["S"].columns = io.emissions.S.columns
         impact["F_Y"].columns = io.emissions.F_Y.columns
-        impact["uunit"] = pd.concat(
+        impact["unit"] = pd.concat(
             [
                 _impact["Q_factorinputs"]["unit"],
                 _impact["Q_emission"]["unit"],

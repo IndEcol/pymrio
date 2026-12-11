@@ -120,6 +120,16 @@ def test_parse_exio2_charact_external_file_matches_zip(tmp_path, as_type):
 
     pdt.assert_frame_equal(exio2_ext.impact.S, exio2_zip.impact.S)
     pdt.assert_frame_equal(exio2_ext.impact.F_Y, exio2_zip.impact.F_Y)
+    pdt.assert_frame_equal(exio2_ext.impact.unit, exio2_zip.impact.unit)
+
+
+def test_parse_exio2_impact_units():
+    """The impact extension of EXIOBASE 2 carries a unit for each impact."""
+    exio2 = pymrio.parse_exiobase2(EXIO2_MOCK_ZIP, charact=True, popvector=None)
+
+    assert exio2.impact.unit is not None
+    pdt.assert_index_equal(exio2.impact.unit.index, exio2.impact.S.index)
+    assert not exio2.impact.unit.isna().any().any()
 
 
 def test_parse_exio2_charact_external_file_is_used(tmp_path):
