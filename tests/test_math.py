@@ -836,6 +836,25 @@ def test_calc_accounts_matches_dense_product():
     npt.assert_allclose(D_exp.to_numpy(), S.to_numpy() * x_trade.to_numpy().sum(1), rtol=1e-12)
 
 
+def test_calc_accounts_named_tuple():
+    """calc_accounts returns a named tuple which still unpacks like a tuple (GH #80)."""
+    rng = np.random.default_rng(2)
+    idx = pd.MultiIndex.from_product([["r1", "r2"], ["s1", "s2"]], names=["region", "sector"])
+    L = pd.DataFrame(rng.random((4, 4)), index=idx, columns=idx)
+    S = pd.DataFrame(rng.random((2, 4)), columns=idx)
+    Y = pd.DataFrame(rng.random((4, 2)), index=idx, columns=pd.Index(["r1", "r2"], name="region"))
+
+    accounts = calc_accounts(S, L, Y)
+    D_cba, D_pba, D_imp, D_exp = accounts
+
+    assert accounts._fields == ("D_cba", "D_pba", "D_imp", "D_exp")
+    pdt.assert_frame_equal(accounts.D_cba, D_cba)
+    pdt.assert_frame_equal(accounts.D_pba, D_pba)
+    pdt.assert_frame_equal(accounts.D_imp, D_imp)
+    pdt.assert_frame_equal(accounts.D_exp, D_exp)
+    pdt.assert_frame_equal(accounts[0], accounts.D_cba)
+
+
 @pytest.mark.parametrize("share", [3e-2, 1e-3, 1.5e-4, 1e-8, 1e-14, 0.0])
 @pytest.mark.parametrize("mixed_sign", [False, True])
 def test_calc_accounts_tiny_trade_share(share, mixed_sign):

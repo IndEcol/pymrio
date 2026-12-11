@@ -628,6 +628,9 @@ def _calc_traded(S, x_diag, D_cba):
     )
 
 
+_Accounts = namedtuple("accounts", "D_cba D_pba D_imp D_exp")
+
+
 def calc_accounts(S, L, Y, x_diag=None):
     """Calculate sector specific cba and pba based accounts, imp and exp accounts.
 
@@ -649,8 +652,9 @@ def calc_accounts(S, L, Y, x_diag=None):
 
     Returns
     -------
-    Tuple
-        (D_cba, D_pba, D_imp, D_exp)
+    namedtuple
+        accounts(D_cba, D_pba, D_imp, D_exp). The accounts can be accessed
+        by name (e.g. ``result.D_cba``) or unpacked like a tuple.
 
         Format: D_row x L_col (=nr_countries*nr_sectors)
 
@@ -685,7 +689,7 @@ def calc_accounts(S, L, Y, x_diag=None):
     # faster broadcasted version:
     D_exp = calc_F(S, x_exp)
 
-    return (D_cba, D_pba, D_imp, D_exp)
+    return _Accounts(D_cba, D_pba, D_imp, D_exp)
 
 
 def calc_gross_trade(Z: pd.DataFrame, Y: pd.DataFrame) -> typing.NamedTuple(
