@@ -963,3 +963,61 @@ def test_calc_gross_trade_with_region_subset_in_Y():
     assert not sub.bilat_flows.isna().any().any()
     pdt.assert_frame_equal(sub.bilat_flows, full.bilat_flows)
     pdt.assert_frame_equal(sub.totals, full.totals)
+
+
+def test_calc_gross_trade_imports():
+    """Gross imports are the flows from all other regions; world imports equal world exports."""
+    io = pymrio.load_test()
+    gt = calc_gross_trade(io.Z, io.Y)
+
+    for importer in io.get_regions():
+        for sector in io.get_sectors():
+            expected = sum(
+                io.Z.loc[(exporter, sector), importer].sum() + io.Y.loc[(exporter, sector), importer].sum()
+                for exporter in io.get_regions()
+                if exporter != importer
+            )
+            assert gt.totals.loc[(importer, sector), "imports"] == pytest.approx(expected)
+
+    assert gt.totals["imports"].sum() == pytest.approx(gt.totals["exports"].sum())
+    pdt.assert_series_equal(gt.totals["exports"], gt.bilat_flows.sum(axis=1), check_names=False)
+
+
+def test_calc_gross_trade_unnamed_levels():
+    """Without index level names, the first levels are used as region and sector."""
+    io = pymrio.load_test()
+    named = calc_gross_trade(io.Z, io.Y)
+
+    Z = io.Z.copy()
+    Y = io.Y.copy()
+    Z.index.names = [None, None]
+    Z.columns.names = [None, None]
+    Y.index.names = [None, None]
+    Y.columns.names = [None, None]
+    unnamed = calc_gross_trade(Z, Y)
+
+    npt.assert_allclose(unnamed.bilat_flows.to_numpy(), named.bilat_flows.to_numpy())
+    npt.assert_allclose(unnamed.totals.to_numpy(), named.totals.to_numpy())
+    assert list(unnamed.bilat_flows.columns) == list(named.bilat_flows.columns)
+
+
+def test_calc_gross_trade_extra_region_in_Y():
+    """A final demand region which is not in Z (e.g. a statistical discrepancy) is kept as a trade partner."""
+    io = pymrio.load_test()
+    disc = pd.DataFrame(
+        np.arange(1, len(io.Y.index) + 1, dtype=float),
+        index=io.Y.index,
+        columns=pd.MultiIndex.from_tuples([("DISC", "DISC")], names=io.Y.columns.names),
+    )
+    Y = pd.concat([io.Y, disc], axis=1)
+
+    gt = calc_gross_trade(io.Z, Y)
+    base = calc_gross_trade(io.Z, io.Y)
+
+    assert list(gt.bilat_flows.columns) == [*io.get_regions(), "DISC"]
+    npt.assert_allclose(gt.bilat_flows["DISC"].to_numpy(), disc.iloc[:, 0].to_numpy())
+    pdt.assert_frame_equal(gt.bilat_flows[list(io.get_regions())], base.bilat_flows)
+    npt.assert_allclose(
+        gt.totals["exports"].to_numpy(),
+        base.totals["exports"].to_numpy() + disc.iloc[:, 0].to_numpy(),
+    )
