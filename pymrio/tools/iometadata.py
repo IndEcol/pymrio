@@ -253,17 +253,6 @@ class MRIOMetaData:
 
         return mmd
 
-    def _read_content(self):
-        """Read the metadata file and store the content in self._content."""
-        if self._metadata_file:
-            if self._path_in_arc:
-                with zipfile.ZipFile(file=str(self._metadata_file)) as zf:
-                    with zf.open(self._path_in_arc) as f:
-                        self._content = json.load(f, object_pairs_hook=OrderedDict)
-            else:
-                with open(str(self._metadata_file)) as f:
-                    self._content = json.load(f, object_pairs_hook=OrderedDict)
-
     def note(self, entry):
         """Add the passed string as note to the history.
 
