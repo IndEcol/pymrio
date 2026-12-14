@@ -2,6 +2,14 @@
 Changelog
 #########
 
+**********
+Unreleased
+**********
+
+* Save and load MRIO systems and extensions on Amazon S3, Google Cloud
+  Storage and Azure Blob Storage using ``fsspec``. Pass backend-specific
+  settings with ``storage_options``.
+
 *******************
 v0.7.0 - 20261019
 *******************
