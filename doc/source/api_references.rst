@@ -24,20 +24,20 @@ Download MRIO databases
 ===========================
 
 Download publicly EE MRIO databases from the web.
-This is currently implemented for the WIOD_ and OECD_ICIO_ database
-(EXIOBASE_ and EORA26_ require registration before downloading).
+This is currently implemented for EXIOBASE_ 3, WIOD_ and OECD_ICIO_
+(EXIOBASE_ versions 1 and 2 require registration before downloading).
 
 
 .. _EXIOBASE: http://www.exiobase.eu/
-.. _WIOD: http://www.wiod.org/home
+.. _WIOD: https://www.rug.nl/ggdc/valuechain/wiod/
 .. _OECD_ICIO: https://www.oecd.org/sti/ind/inter-country-input-output-tables.htm
-.. _EORA26: http://www.worldmrio.com/simplified/
 
 .. autosummary::
     :toctree: api_doc/
 
     download_exiobase3
     download_wiod2013
+    download_wiod2016
     download_oecd
 
 Raw data
@@ -51,6 +51,7 @@ Raw data
     parse_exiobase3
     generic_exiobase12_parser
     parse_wiod
+    parse_wiod2016
     parse_eora26
     parse_oecd
 
@@ -214,8 +215,8 @@ numpy array.
    calc_M
    calc_M_down
    calc_e
+   calc_x_diag
    calc_accounts
-   recalc_M
    calc_gross_trade
 
 
@@ -265,10 +266,17 @@ Characterizing stressors
 Analysing the source of impacts
 ===============================
 
+Structural path analysis extracts production paths for one indicator and
+selected final demand. See :doc:`structural_path_analysis` for a runnable
+test-MRIO example, mathematical conventions, and footprint accounting.
+
 .. autosummary::
    :toctree: api_doc/
 
    Extension.diag_stressor
+   IOSystem.calc_spa
+   calc_spa
+   SPAResult
 
 Changing extensions
 ===================

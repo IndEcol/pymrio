@@ -5,14 +5,13 @@ KST 20211123
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional, Union
 
 import pandas as pd
 
 from pymrio.core.constants import PYMRIO_PATH
 
 
-def get_classification(mrio_name: Optional[str] = None):
+def get_classification(mrio_name: str | None = None):
     """Get predefined classifications included in pymrio.
 
     Parameters
@@ -51,7 +50,7 @@ class ClassificationData:
 
     """
 
-    mrio_classification_folder: Union[str, Path]
+    mrio_classification_folder: str | Path
 
     sectors_file_name: str
     sectors_sep: str
@@ -73,7 +72,7 @@ class ClassificationData:
             sep=self.finaldemand_sep,
         )
 
-    def get_sector_dict(self, orig: Union[str, list, pd.Series], new: Union[str, pd.Series]):
+    def get_sector_dict(self, orig: str | list | pd.Series, new: str | pd.Series):
         """Return sector rename dict based.
 
         Parameters

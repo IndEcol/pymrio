@@ -3,6 +3,7 @@
 KST 20140903
 """
 
+import contextlib
 import glob
 import itertools
 import logging
@@ -11,12 +12,13 @@ import re
 import warnings
 import zipfile
 from collections import namedtuple
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 # Constants and global variables
-from pymrio.core.constants import PYMRIO_PATH
+from pymrio.core.constants import DEFAULT_FILE_NAMES, EORA_DEPRECATION_MESSAGE, PYMRIO_PATH
 from pymrio.core.fileio import load_all
 from pymrio.core.mriosystem import Extension, IOSystem
 from pymrio.tools.iometadata import MRIOMetaData
@@ -36,6 +38,9 @@ class ParserWarning(UserWarning):
 
     pass
 
+
+# engine for all Excel files (xls and xlsx); calamine becomes the pandas default in pandas 4
+EXCEL_ENGINE = "calamine"
 
 IDX_NAMES = {
     "Z_col": ["region", "sector"],
@@ -455,15 +460,15 @@ def parse_exiobase2(path, charact=True, popvector="exio2"):
     ----------
     path : string or pathlib.Path
         Path to the EXIOBASE source files
-    charact : string or boolean, optional
+    charact : string, pathlib.Path or boolean, optional
         Filename with path to the characterisation matrices for the extensions
         (xls). This is provided together with the EXIOBASE system and given as
         a xls file. The four sheets  Q_factorinputs, Q_emission, Q_materials
         and Q_resources are read and used to generate one new extensions with
         the impacts.
         If set to True, the characterisation file found in path is used (
-        can be in the zip or extracted). If a string, it is assumed that
-        it points to valid characterisation file. If False or None, no
+        can be in the zip or extracted). If a string or pathlib.Path, it is
+        assumed that it points to valid characterisation file. If False or None, no
         characterisation file will be used.
     popvector : string or pd.DataFrame, optional
         The population vector for the countries.  This can be given as
@@ -537,13 +542,14 @@ def parse_exiobase2(path, charact=True, popvector="exio2"):
         Q_head_col_rowunit["Q_resources"] = 1
         Q_head_col_rowunit["Q_materials"] = 1
 
-        if charact is str:
+        if isinstance(charact, (str, os.PathLike)):
             charac_data = {
                 Qname: pd.read_excel(
                     charact,
                     sheet_name=Qname,
                     skiprows=list(range(0, Q_head_row[Qname])),
                     header=None,
+                    engine=EXCEL_ENGINE,
                 )
                 for Qname in Qsheets
             }
@@ -556,16 +562,17 @@ def parse_exiobase2(path, charact=True, popvector="exio2"):
             if len(charac_files) == 0:
                 raise ParserError(f"No characcterisation file found in {path}")
             if _content.iszip:
+                charac_data = {}
                 with zipfile.ZipFile(path, "r") as zz:
-                    charac_data = {
-                        Qname: pd.read_excel(
-                            zz.open(charac_files[0]),
-                            sheet_name=Qname,
-                            skiprows=list(range(0, Q_head_row[Qname])),
-                            header=None,
-                        )
-                        for Qname in Qsheets
-                    }
+                    for Qname in Qsheets:
+                        with zz.open(charac_files[0]) as charac_file:
+                            charac_data[Qname] = pd.read_excel(
+                                charac_file,
+                                sheet_name=Qname,
+                                skiprows=list(range(0, Q_head_row[Qname])),
+                                header=None,
+                                engine=EXCEL_ENGINE,
+                            )
 
             else:
                 charac_data = {
@@ -574,6 +581,7 @@ def parse_exiobase2(path, charact=True, popvector="exio2"):
                         sheet_name=Qname,
                         skiprows=list(range(0, Q_head_row[Qname])),
                         header=None,
+                        engine=EXCEL_ENGINE,
                     )
                     for Qname in Qsheets
                 }
@@ -631,7 +639,7 @@ def parse_exiobase2(path, charact=True, popvector="exio2"):
         )
         impact["S"].columns = io.emissions.S.columns
         impact["F_Y"].columns = io.emissions.F_Y.columns
-        impact["uunit"] = pd.concat(
+        impact["unit"] = pd.concat(
             [
                 _impact["Q_factorinputs"]["unit"],
                 _impact["Q_emission"]["unit"],
@@ -661,6 +669,11 @@ def parse_exiobase3(path):
     This parser works with either the compressed zip
     archive as downloaded or the extracted system.
 
+    Only the input-output table archives (IOT_<year>_pxp.zip and
+    IOT_<year>_ixi.zip) or the folders extracted from them are supported.
+    The supply-use tables (MRSUT_<year>.zip) do not contain the pymrio
+    file parameters and cannot be parsed with this function.
+
     Note
     ----
     The exiobase 3 parser does so far not include
@@ -677,8 +690,41 @@ def parse_exiobase3(path):
     IOSystem
         A IOSystem with the parsed exiobase 3 data
 
+    Raises
+    ------
+    ParserError
+        If the archive or folder does not contain the pymrio file
+        parameters (e.g. for the EXIOBASE supply-use tables).
+    ReadError
+        If path is an existing file but not a valid zip archive
+        (e.g. a corrupted or incomplete download).
+
     """
+    path = Path(path)
+    if zipfile.is_zipfile(str(path)):
+        with zipfile.ZipFile(file=str(path), mode="r") as zz:
+            has_file_para = any(Path(f).name == DEFAULT_FILE_NAMES["filepara"] for f in zz.namelist())
+    elif path.is_dir():
+        has_file_para = (path / DEFAULT_FILE_NAMES["filepara"]).exists()
+    else:
+        has_file_para = True  # leave the error handling for other paths to load_all
+
+    if not has_file_para:
+        raise ParserError(
+            f"No {DEFAULT_FILE_NAMES['filepara']} found in {path}. "
+            "parse_exiobase3 only supports the EXIOBASE 3 input-output table "
+            "archives/folders IOT_<year>_<pxp|ixi>; "
+            "supply-use tables (MRSUT) are not supported. For an extracted "
+            "archive, pass the folder which contains the file parameters."
+        )
+
     io = load_all(path)
+    if not io.meta.year:
+        # the year is only given in the name of the archive/folder
+        # (IOT_2011_pxp, or exiobase3.4_iot_2009_pxp for older releases)
+        year_match = re.search(r"iot_(\d{4})_", path.name, re.IGNORECASE)
+        if year_match:
+            io.meta.change_meta("year", int(year_match.group(1)))
     # Older distributions use F_hh for direct final-demand impacts.
     for extension in io.get_extensions(data=True):
         if hasattr(extension, "F_hh"):
@@ -749,7 +795,7 @@ def parse_wiod(path, year=None, names=("isic", "c_codes"), popvector=None):
     """Parse the wiod source files for the IOSystem.
 
     WIOD provides the MRIO tables in excel - format (xlsx) at
-    http://www.wiod.org/new_site/database/wiots.htm (release November 2013).
+    https://doi.org/10.34894/XDTAUZ (release November 2013).
     To use WIOD in pymrio these (for the year of analysis) must be downloaded.
     The interindustry matrix of these files gets parsed in IOSystem.Z, the
     additional information is included as factor_input extension (value
@@ -773,6 +819,9 @@ def parse_wiod(path, year=None, names=("isic", "c_codes"), popvector=None):
 
     Since the "World Input-Output Tables in previous years' prices" are still
     under construction (20141129), no parser for these is provided.
+
+    The 2016 release of WIOD has a different structure and is parsed by
+    pymrio.parse_wiod2016.
 
     Some of the meta-parameter of the IOSystem are set automatically based on
     the values given in the first four cells and the name of the WIOD data
@@ -844,7 +893,9 @@ def parse_wiod(path, year=None, names=("isic", "c_codes"), popvector=None):
         wiot_file_list = [
             fl
             for fl in os.listdir(path)
-            if (fl[:6] == wiot_start + year_two_digit and os.path.splitext(fl)[1] == wiot_ext)
+            # case-insensitive: the WIOD archive on Dataverse uses
+            # uppercase names (WIOT09_ROW_Sep12.xlsx)
+            if (fl[:6].lower() == wiot_start + year_two_digit and os.path.splitext(fl)[1].lower() == wiot_ext)
         ]
         if len(wiot_file_list) != 1:
             raise ParserError(
@@ -888,13 +939,15 @@ def parse_wiod(path, year=None, names=("isic", "c_codes"), popvector=None):
 
     # Wiod has an unfortunate file structure with overlapping metadata and
     # header. In order to deal with that first the full file is read.
-    wiot_data = pd.read_excel(wiot_file, sheet_name=wiot_sheet, header=None)
+    wiot_data = pd.read_excel(wiot_file, sheet_name=wiot_sheet, header=None, engine=EXCEL_ENGINE)
 
     meta_rec._add_fileio(f"WIOD data parsed from {wiot_file}")
     # get meta data
     wiot_year = wiot_data.iloc[wiot_meta["year"], wiot_meta["col"]][-4:]
     wiot_iosystem = wiot_data.iloc[wiot_meta["iosystem"], wiot_meta["col"]].rstrip(")").lstrip("(")
     meta_rec.change_meta("system", wiot_iosystem)
+    if wiot_year.isdigit():
+        meta_rec.change_meta("year", int(wiot_year))
     _wiot_unit = wiot_data.iloc[wiot_meta["unit"], wiot_meta["col"]].rstrip(")").lstrip("(")
 
     # remove meta data, empty rows, total column
@@ -943,7 +996,9 @@ def parse_wiod(path, year=None, names=("isic", "c_codes"), popvector=None):
         wiot_data[wiot_data[wiot_header["region"]] == "USA"].iloc[:, 0 : max(index_wiot_headers) + 1]
     ).astype("str")
 
-    wiot_sector_lookup.columns = [entry[1] for entry in sorted(zip(wiot_header.values(), wiot_header.keys()))]
+    wiot_sector_lookup.columns = [
+        entry[1] for entry in sorted(zip(wiot_header.values(), wiot_header.keys(), strict=False))
+    ]
     wiot_sector_lookup = wiot_sector_lookup.set_index("code", drop=False)
     _Y = Y.T.iloc[
         :,
@@ -955,7 +1010,7 @@ def parse_wiod(path, year=None, names=("isic", "c_codes"), popvector=None):
         ],
     ]
     wiot_fd_lookup = _Y[_Y.iloc[:, wiot_header["region"]] == "USA"].astype("str")
-    wiot_fd_lookup.columns = [entry[1] for entry in sorted(zip(wiot_header.values(), wiot_header.keys()))]
+    wiot_fd_lookup.columns = [entry[1] for entry in sorted(zip(wiot_header.values(), wiot_header.keys(), strict=False))]
     wiot_fd_lookup = wiot_fd_lookup.set_index("c_code", drop=False)
     wiot_fd_lookup.index.name = "code"
 
@@ -1159,6 +1214,25 @@ def parse_wiod(path, year=None, names=("isic", "c_codes"), popvector=None):
     return wiod
 
 
+def _read_wiod_env_sheet(pf_env, pff_read, year):
+    """Read the sheet for year from a WIOD environmental account workbook.
+
+    pf_env is either a folder or a zip archive containing the workbook
+    pff_read. Returns None if the workbook has no sheet for year.
+    All opened files are closed again.
+    """
+    with contextlib.ExitStack() as stack:
+        if pf_env.endswith(".zip"):
+            rf_zip = stack.enter_context(zipfile.ZipFile(pf_env))
+            source = stack.enter_context(rf_zip.open(pff_read))
+        else:
+            source = os.path.join(pf_env, pff_read)
+        ff_excel = stack.enter_context(pd.ExcelFile(source, engine=EXCEL_ENGINE))
+        if str(year) not in ff_excel.sheet_names:
+            return None
+        return pd.read_excel(ff_excel, sheet_name=str(year), index_col=None, header=0)
+
+
 def __get_WIOD_env_extension(root_path, year, ll_co, para):
     """Parse the wiod environmental extension.
 
@@ -1211,8 +1285,8 @@ def __get_WIOD_env_extension(root_path, year, ll_co, para):
     pf_env = os.path.join(root_path, ll_root_content[0])
 
     if pf_env.endswith(".zip"):
-        rf_zip = zipfile.ZipFile(pf_env)
-        ll_env_content = [ff for ff in rf_zip.namelist() if ff.endswith(para["ext"])]
+        with zipfile.ZipFile(pf_env) as rf_zip:
+            ll_env_content = [ff for ff in rf_zip.namelist() if ff.endswith(para["ext"])]
     else:
         ll_env_content = [ff for ff in os.listdir(pf_env) if ff.endswith(para["ext"])]
 
@@ -1233,13 +1307,8 @@ def __get_WIOD_env_extension(root_path, year, ll_co, para):
 
         pff_read = ll_pff_read[0]
 
-        if pf_env.endswith(".zip"):
-            ff_excel = pd.ExcelFile(rf_zip.open(pff_read))
-        else:
-            ff_excel = pd.ExcelFile(os.path.join(pf_env, pff_read))
-        if str(year) in ff_excel.sheet_names:
-            df_env = ff_excel.parse(sheet_name=str(year), index_col=None, header=0)
-        else:
+        df_env = _read_wiod_env_sheet(pf_env, pff_read, year)
+        if df_env is None:
             warnings.warn(
                 "Extension {} does not includedata for the year {} - Extension not included".format(
                     para["start"], year
@@ -1301,16 +1370,14 @@ def __get_WIOD_env_extension(root_path, year, ll_co, para):
     df_unit.columns.names = ["unit"]
     df_unit.index.names = ["stressor"]
 
-    if pf_env.endswith(".zip"):
-        rf_zip.close()
-
     return {"F": df_F, "F_Y": df_F_Y, "unit": df_unit}
 
 
 def __get_WIOD_SEA_extension(root_path, year, data_sheet="DATA"):
     """Get the extension data from the SEA file in WIOD.
 
-    This function is based on the structure in the WIOD_SEA_July14 file.
+    This function is based on the structure in the WIOD_SEA_July14 file
+    (named Socio_Economic_Accounts_July14 on DataverseNL).
     Missing values are set to zero.
 
     The function works if the SEA file is either in path or in a subfolder
@@ -1330,21 +1397,23 @@ def __get_WIOD_SEA_extension(root_path, year, data_sheet="DATA"):
     SEA data as extension for the WIOD MRIO
     """
     sea_ext = ".xlsx"
-    sea_start = "WIOD_SEA"
+    # WIOD_SEA_July14.xlsx from the former WIOD webpage (and download_wiod2013),
+    # Socio_Economic_Accounts_July14.xlsx from DataverseNL (same structure)
+    sea_start = ("WIOD_SEA", "Socio_Economic_Accounts_July14")
 
     _SEA_folder = os.path.join(root_path, "SEA")
     if not os.path.exists(_SEA_folder):
         _SEA_folder = root_path
 
     sea_folder_content = [
-        ff for ff in os.listdir(_SEA_folder) if os.path.splitext(ff)[-1] == sea_ext and ff[:8] == sea_start
+        ff for ff in os.listdir(_SEA_folder) if os.path.splitext(ff)[-1] == sea_ext and ff.startswith(sea_start)
     ]
 
     if sea_folder_content:
         # read data
         sea_file = os.path.join(_SEA_folder, sorted(sea_folder_content)[0])
 
-        df_sea = pd.read_excel(sea_file, sheet_name=data_sheet, header=0, index_col=[0, 1, 2, 3])
+        df_sea = pd.read_excel(sea_file, sheet_name=data_sheet, header=0, index_col=[0, 1, 2, 3], engine=EXCEL_ENGINE)
 
         # fix years
         ic_sea = df_sea.columns.tolist()
@@ -1402,6 +1471,300 @@ def __get_WIOD_SEA_extension(root_path, year, data_sheet="DATA"):
     return None, None
 
 
+# Layout of the WIOD 2016 release tables (WIOTyyyy_Nov16_ROW.xlsb)
+WIOD2016_LAYOUT = {
+    # rows with the column labels
+    "header_rows": {"isic": 2, "full": 3, "region": 4, "c_codes": 5},
+    # columns with the row labels
+    "label_cols": {"isic": 0, "full": 1, "region": 2, "r_codes": 3},
+    # first row and column with data
+    "first_row": 6,
+    "first_col": 4,
+    # region label of the totals (output column and factor input rows)
+    "total_region": "TOT",
+    # factor input rows which are totals of other rows
+    "total_inputs": ["II_fob", "GO"],
+}
+
+# Employment data used from the WIOD 2016 socio-economic accounts
+WIOD2016_SEA_VARIABLES = {
+    "EMP": "thousand persons",
+    "EMPE": "thousand persons",
+    "H_EMPE": "mill hours",
+}
+
+
+def parse_wiod2016(path, year=None, names="isic"):
+    """Parse the 2016 release of the World Input-Output Database (WIOD).
+
+    The WIOD 2016 release (2000 - 2014, 43 countries and the rest of the
+    world, 56 sectors) is available on DataverseNL
+    (https://doi.org/10.34894/PJ2M1C) and can be downloaded with
+    pymrio.download_wiod2016. The release does not include environmental
+    extensions.
+
+    The interindustry flows are parsed into IOSystem.Z and the final demand
+    into IOSystem.Y. The rows below the interindustry flows (except the totals
+    'II_fob' and 'GO') are parsed into the 'factor_inputs' extension:
+
+        - TXSP: taxes less subsidies on products
+        - EXP_adj: cif/fob adjustments on exports
+        - PURR: direct purchases abroad by residents
+        - PURNR: purchases on the domestic territory by non-residents
+        - VA: value added at basic prices
+        - IntTTM: international transport margins
+
+    If the socio-economic accounts ('Socio_Economic_Accounts.xlsx') are
+    present in the folder of the WIOD table (or in a subfolder 'SEA'), the
+    employment data (EMP: persons engaged, EMPE: employees, H_EMPE: hours
+    worked by employees) for the year of the table is added as extension
+    'SEA'. The monetary data of the socio-economic accounts is not included
+    because it is given in national currencies. The socio-economic accounts
+    do not cover the rest of the world (ROW), which is set to 0. Other
+    missing values (e.g. the employees of China) are also set to 0, with a
+    warning.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        Path to a WIOD 2016 table (e.g. 'WIOT2014_Nov16_ROW.xlsb') or to the
+        folder with the tables. Tables can be in xlsb (as distributed) or xlsx
+        format.
+    year : int or str, optional
+        Year to parse if path is a folder (four or two digits, e.g. 2014 or
+        14). Not used if path is a file.
+    names : str or tuple of str, optional
+        Labels for the sectors and the final demand categories. Pass one value
+        for both, or a tuple (sectors, final demand categories). Available are
+
+            - 'isic': ISIC rev. 4 based codes for the sectors (e.g. 'A01') and
+              codes for the final demand categories (e.g. 'CONS_h').
+              This is the default.
+            - 'c_codes': WIOD column numbers (e.g. 'c1' and 'c57').
+            - 'full': full names.
+
+        Names are case insensitive and passing the first character is
+        sufficient.
+
+    Returns
+    -------
+    IOSystem
+
+    Raises
+    ------
+    ParserError
+        If the WIOD table is not found or not in the format of the 2016
+        release.
+
+    """
+    path = Path(path)
+    if path.is_dir():
+        if year is None:
+            raise ParserError("No year specified (either specify a specific file or a path and year)")
+        year = str(year)
+        if len(year) == 2:
+            year = "20" + year
+        wiot_files = [
+            ff
+            for ff in path.iterdir()
+            if ff.is_file() and ff.name.lower().startswith(f"wiot{year}") and ff.suffix.lower() in (".xlsb", ".xlsx")
+        ]
+        if len(wiot_files) != 1:
+            raise ParserError(f"Found {len(wiot_files)} WIOD 2016 tables for the year {year} in {path}, expected 1")
+        wiot_file = wiot_files[0]
+    elif path.is_file():
+        wiot_file = path
+    else:
+        raise ParserError(f"WIOD file {path} not found")
+
+    if isinstance(names, str):
+        names = (names, names)
+    schemes = {"i": "isic", "c": "c_codes", "f": "full"}
+    try:
+        sector_scheme, fd_scheme = (schemes[str(nn)[:1].lower()] for nn in names)
+    except KeyError as err:
+        raise ValueError(f"Unknown names {names}, use 'isic', 'c_codes' or 'full'") from err
+
+    with pd.ExcelFile(wiot_file, engine=EXCEL_ENGINE) as xls:
+        sheet = xls.sheet_names[0]
+        raw = pd.read_excel(xls, sheet_name=sheet, header=None)
+
+    layout = WIOD2016_LAYOUT
+    hrows = layout["header_rows"]
+    lcols = layout["label_cols"]
+    first_row, first_col = layout["first_row"], layout["first_col"]
+    try:
+        is_wiod2016 = raw.iloc[first_row, lcols["r_codes"]] == "r1" and raw.iloc[hrows["c_codes"], first_col] == "c1"
+    except IndexError:
+        is_wiod2016 = False
+    if not is_wiod2016:
+        raise ParserError(f"{wiot_file} is not a WIOD 2016 table")
+
+    # interindustry flows: rows/columns up to the first totals
+    row_regions = raw.iloc[first_row:, lcols["region"]].astype(str).to_numpy()
+    col_regions = raw.iloc[hrows["region"], first_col:].astype(str).to_numpy()
+    nr_z = int(np.argmax(row_regions == layout["total_region"]))
+    nr_zy = int(np.argmax(col_regions == layout["total_region"]))
+    if nr_z == 0 or nr_zy <= nr_z:
+        raise ParserError(f"Totals not found in {wiot_file}")
+
+    z_rows = slice(first_row, first_row + nr_z)
+    z_cols = slice(first_col, first_col + nr_z)
+    y_cols = slice(first_col + nr_z, first_col + nr_zy)
+    fac_rows = raw.index[first_row + nr_z :]
+
+    row_labels = raw.iloc[z_rows, [lcols["region"], lcols["isic"]]].astype(str).to_numpy()
+    col_labels = raw.iloc[[hrows["region"], hrows["isic"]], z_cols].astype(str).to_numpy().T
+    if not (row_labels == col_labels).all():
+        raise ParserError(f"Interindustry matrix in {wiot_file} not symmetric")
+
+    sectors = pd.MultiIndex.from_arrays(
+        [row_labels[:, 0], raw.iloc[hrows[sector_scheme], z_cols].astype(str).to_numpy()],
+        names=IDX_NAMES["Z_col"],
+    )
+    fd_categories = pd.MultiIndex.from_arrays(
+        [
+            raw.iloc[hrows["region"], y_cols].astype(str).to_numpy(),
+            raw.iloc[hrows[fd_scheme], y_cols].astype(str).to_numpy(),
+        ],
+        names=IDX_NAMES["Y_col2"],
+    )
+
+    fac_codes = raw.iloc[fac_rows, lcols["isic"]].astype(str)
+    fac_rows = fac_codes.index[~fac_codes.isin(layout["total_inputs"])]
+    inputs = pd.Index(raw.iloc[fac_rows, lcols["isic"]].astype(str), name=IDX_NAMES["VA_row_single"][0])
+
+    def numeric(rows, cols, index, columns):
+        data = raw.iloc[rows, cols].to_numpy(dtype=float)
+        data[np.isnan(data)] = 0
+        return pd.DataFrame(data, index=index, columns=columns)
+
+    Z = numeric(z_rows, z_cols, sectors, sectors)
+    Y = numeric(z_rows, y_cols, sectors, fd_categories)
+    F_fac = numeric(fac_rows, z_cols, inputs, sectors)
+    F_Y_fac = numeric(fac_rows, y_cols, inputs, fd_categories)
+
+    system = str(raw.iloc[2, 0]).strip("()")
+    unit = str(raw.iloc[3, 0]).strip("()")
+
+    year_match = re.search(r"wiot(\d{4})", wiot_file.name, re.IGNORECASE)
+    wiot_year = year_match.group(1) if year_match else str(sheet)
+
+    meta_rec = MRIOMetaData(
+        location=str(wiot_file.parent),
+        name="WIOD",
+        description=f"WIOD 2016 release - {wiot_year}",
+        version="2016",
+        system=system,
+    )
+    if wiot_year.isdigit():
+        meta_rec.change_meta("year", int(wiot_year))
+    meta_rec._add_fileio(f"WIOD 2016 data parsed from {wiot_file}")
+
+    ext = {
+        "factor_inputs": {
+            "F": F_fac,
+            "F_Y": F_Y_fac,
+            "unit": pd.DataFrame({"unit": unit}, index=inputs),
+            "name": "factor_inputs",
+        }
+    }
+
+    sea_codes = pd.MultiIndex.from_arrays([row_labels[:, 0], row_labels[:, 1]])
+    F_sea, sea_unit = _get_wiod2016_sea_extension(wiot_file.parent, wiot_year, sea_codes)
+    if F_sea is not None:
+        F_sea.columns = sectors
+        ext["SEA"] = {
+            "F": F_sea,
+            "F_Y": pd.DataFrame(0.0, index=F_sea.index, columns=fd_categories),
+            "unit": sea_unit,
+            "name": "SEA",
+        }
+        meta_rec._add_fileio(f"SEA extension parsed from {wiot_file.parent}")
+
+    return IOSystem(Z=Z, Y=Y, unit=pd.DataFrame({"unit": unit}, index=sectors), meta=meta_rec, **ext)
+
+
+def _get_wiod2016_sea_extension(root_path, year, sector_codes):
+    """Get the employment data of the WIOD 2016 socio-economic accounts.
+
+    Parameters
+    ----------
+    root_path : pathlib.Path
+        Folder with the WIOD table. The socio-economic accounts are searched
+        in this folder and in a subfolder 'SEA'.
+    year : str
+        Year of the data.
+    sector_codes : pd.MultiIndex
+        Regions and ISIC codes of the sectors of the WIOD table.
+
+    Returns
+    -------
+    F, unit : pd.DataFrame
+        Employment data with columns in the order of sector_codes and units,
+        or (None, None) if no data is available.
+
+    """
+    sea_files = sorted(
+        ff
+        for folder in (root_path / "SEA", root_path)
+        if folder.is_dir()
+        for ff in folder.iterdir()
+        if ff.name.startswith("Socio_Economic_Accounts") and "July14" not in ff.name and ff.suffix.lower() == ".xlsx"
+    )
+    if not sea_files:
+        warnings.warn(
+            "SEA extension raw data file not found - SEA-Extension not included",
+            ParserWarning,
+            stacklevel=3,
+        )
+        return None, None
+
+    df_sea = pd.read_excel(sea_files[0], sheet_name="DATA", header=0, engine=EXCEL_ENGINE)
+
+    def column_name(col):
+        if isinstance(col, int | float) and float(col).is_integer():
+            return str(int(col))
+        return str(col).lower()
+
+    df_sea.columns = [column_name(col) for col in df_sea.columns]
+    if str(year) not in df_sea.columns:
+        warnings.warn(
+            f"SEA extension does not include data for the year {year} - SEA-Extension not included",
+            ParserWarning,
+            stacklevel=3,
+        )
+        return None, None
+
+    variables = list(WIOD2016_SEA_VARIABLES)
+    df_sea = df_sea[df_sea["variable"].isin(variables)]
+    F_sea = (
+        df_sea.set_index(["variable", "country", "code"])[str(year)]
+        .astype(float)
+        .unstack(["country", "code"])
+        .reindex(index=variables, columns=sector_codes)
+    )
+
+    # the rest of the world is not covered by the SEA - set to 0 without warning
+    covered = F_sea.columns.get_level_values(0).isin(df_sea["country"].unique())
+    missing = F_sea.loc[:, covered].isna()
+    if missing.to_numpy().any():
+        missing_data = missing.T.groupby(level=0).any()
+        missing_list = [
+            f"{region} ({', '.join(missing_data.columns[missing_data.loc[region]])})"
+            for region in missing_data.index[missing_data.any(axis=1)]
+        ]
+        warnings.warn(
+            f"SEA data missing for {', '.join(missing_list)} - set to 0",
+            ParserWarning,
+            stacklevel=3,
+        )
+    F_sea = F_sea.fillna(0)
+    F_sea.index.name = IDX_NAMES["VA_row_single"][0]
+    unit = pd.DataFrame({"unit": [WIOD2016_SEA_VARIABLES[var] for var in variables]}, index=F_sea.index)
+    return F_sea, unit
+
+
 def parse_oecd(path, year=None):
     """Parse the OECD ICIO tables.
 
@@ -1419,6 +1782,12 @@ def parse_oecd(path, year=None):
 
     II) If a given storage folder contains both releases, the datafile
     must be specified in the 'path' parameter.
+
+    III) The statistical discrepancy column (DISC) of the 2016 release is not
+    assigned to any region and is removed from the final demand and factor
+    inputs. The removed amounts are recorded in the meta data. Thus, the
+    total output x calculated from Z and Y differs from the original
+    output by the discrepancy.
 
     Parameters
     ----------
@@ -1499,6 +1868,8 @@ def parse_oecd(path, year=None):
         version=oecd_version,
         system="IxI",  # base don the readme
     )
+    if oecd_year.isdigit():
+        meta_rec.change_meta("year", int(oecd_year))
 
     oecd_raw = pd.read_csv(oecd_file, sep=",", index_col=0).fillna(0)
     meta_rec._add_fileio(f"OECD data parsed from {oecd_file}")
@@ -1532,12 +1903,23 @@ def parse_oecd(path, year=None):
     Z.index = Z_index
     Z.columns = Z_columns
 
+    # The statistical discrepancy (DISC, in the 2016 release) is a single
+    # column without a region. It is no final demand of a region and breaks
+    # the region x category structure of Y (e.g. for aggregate), so it is
+    # removed and the amount is recorded in the meta data.
+    disc_cols = [col for col in Y.columns if "_" not in col]
+    if disc_cols:
+        meta_rec._add_modify(
+            f"Removed the statistical discrepancy column(s) {disc_cols} from the final demand "
+            f"(total {Y[disc_cols].to_numpy().sum()} {mon_unit}) and the factor inputs "
+            f"(total {F_Y_factor_input[disc_cols].to_numpy().sum()} {mon_unit})"
+        )
+        Y = Y.drop(columns=disc_cols)
+        F_Y_factor_input = F_Y_factor_input.drop(columns=disc_cols)
+
     _midx = []
     for orig_idx in Y.columns:
         entries = orig_idx.split("_")
-        if len(entries) == 1:
-            # Capturing the discrepancy column
-            entries = ["ALL", entries[0]]
         if entries[1] in Z.index.get_level_values("region").unique():
             # Fixing the reversed indexing in the 2016 ICIO version
             entries = [entries[1], entries[0]]
@@ -1605,6 +1987,11 @@ def parse_oecd(path, year=None):
 def parse_eora26(path, year=None, price="bp", country_names="eora"):
     """Parse the Eora26 database.
 
+    .. deprecated:: 0.8.0
+        Eora support is deprecated and will be removed in a future release.
+        Eora is not an open database, see
+        https://github.com/IndEcol/pymrio/issues/186.
+
     Note
     ----
     This parser deletes the statistical discrepancy columns from
@@ -1645,6 +2032,8 @@ def parse_eora26(path, year=None, price="bp", country_names="eora"):
 
 
     """
+    warnings.warn(EORA_DEPRECATION_MESSAGE.format(func="parse_eora26"), FutureWarning, stacklevel=2)
+
     path = os.path.abspath(os.path.normpath(str(path)))
 
     if country_names[0].lower() == "e":
@@ -1866,8 +2255,8 @@ def parse_gloria_sut(path, year, version=59, price="bp", country_names="gloria")
     ----------
     path : string or pathlib.Path
        Path to the Gloria raw storage folder, which should contain 3
-       files/folders for a given year (as downloaded by download_gloria in
-       iodownloader) :
+       files/folders for a given year (as downloaded from
+       https://ielab.info/labs/ielab-gloria):
         - GLORIA_MRIOs_{version}_{year}.zip or extracted folder
         - GLORIA_SatelliteAccounts_0{version}_{year}.zip or extracted folder
         - GLORIA_ReadMe_{version}.xlsx
@@ -1973,6 +2362,7 @@ def parse_gloria_sut(path, year, version=59, price="bp", country_names="gloria")
         mrio_is_zip = False
 
     meta_rec = MRIOMetaData(location=root_path)
+    meta_rec.change_meta("year", int(year))
     gloria_data_sut = {}
 
     if mrio_is_zip:
@@ -2010,14 +2400,14 @@ def parse_gloria_sut(path, year, version=59, price="bp", country_names="gloria")
 
     # And finally the labels
     gloria_meta_path = glob.glob(os.path.join(path, f"GLORIA_ReadMe_0{str(version_readme)}.xlsx"))[0]
-    regions = pd.read_excel(gloria_meta_path, sheet_name="Regions")[country_col]
-    sectors = pd.read_excel(gloria_meta_path, sheet_name="Sectors")["Sector_names"]
+    regions = pd.read_excel(gloria_meta_path, sheet_name="Regions", engine=EXCEL_ENGINE)[country_col]
+    sectors = pd.read_excel(gloria_meta_path, sheet_name="Sectors", engine=EXCEL_ENGINE)["Sector_names"]
 
-    va_fd_sheet = pd.read_excel(gloria_meta_path, sheet_name="Value added and final demand")
+    va_fd_sheet = pd.read_excel(gloria_meta_path, sheet_name="Value added and final demand", engine=EXCEL_ENGINE)
     fd_cats = va_fd_sheet["Final_demand_names"].to_list()
     va_cats = va_fd_sheet["Value_added_names"].to_list()
 
-    satellite_cats = pd.read_excel(gloria_meta_path, sheet_name="Satellites")
+    satellite_cats = pd.read_excel(gloria_meta_path, sheet_name="Satellites", engine=EXCEL_ENGINE)
 
     system = ["Industry", "Product"]
 
@@ -2224,8 +2614,8 @@ def parse_gloria(path, year=2022, version=59, price="bp", country_names="gloria"
     ----------
     path : string or pathlib.Path
        Path to the Gloria raw storage folder, which should contain 3
-       files/folders for a given year (as downloaded by download_gloria in
-       iodownloader) :
+       files/folders for a given year (as downloaded from
+       https://ielab.info/labs/ielab-gloria):
         - GLORIA_MRIOs_{version}_{year}.zip or extracted folder
         - GLORIA_SatelliteAccounts_0{version}_{year}.zip or extracted folder
         - GLORIA_ReadMe_{version}.xlsx

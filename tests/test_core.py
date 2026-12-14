@@ -1336,6 +1336,31 @@ def test_reset_to_coefficients(fix_testmrio):
     assert tt.emissions.F is None
 
 
+def test_calc_system_recalc_M_from_D_cba(fix_testmrio):
+    """Without L, calc_system recalculates M from the footprints D_cba."""
+    tt = fix_testmrio.testmrio
+    tt.calc_all()
+    M_ref = tt.emissions.M.copy()
+
+    tt.emissions.M = None
+    tt.emissions.calc_system(x=tt.x, Y=tt.Y, L=None)
+
+    pdt.assert_frame_equal(tt.emissions.M, M_ref)
+
+
+def test_iosystem_year_price_in_meta():
+    """Year and price passed to IOSystem are stored in the metadata (GH #18)."""
+    io = pymrio.IOSystem(year=2011, price="current")
+    assert io.meta.year == 2011
+    assert io.meta.metadata["price"] == "current"
+    assert pymrio.IOSystem().meta.year is None
+
+    # numpy integers are stored as int, so the metadata can be saved as json
+    io_np = pymrio.IOSystem(year=np.int64(2011))
+    assert io_np.meta.year == 2011
+    assert type(io_np.meta.year) is int
+
+
 def test_find(fix_testmrio):
     """Test finding things."""
     tt = fix_testmrio.testmrio

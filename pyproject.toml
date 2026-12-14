@@ -13,9 +13,8 @@ readme = "README.rst"
 authors = [
     {name = "Konstantin Stadler", email = "konstantin.stadler@ntnu.no"},
 ]
-requires-python = ">=3.9.0"
+requires-python = ">=3.10"
 classifiers = [
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -38,12 +37,12 @@ classifiers = [
 ]
 
 dependencies = [
-    "pandas >= 2.1",
+    "pandas >= 2.2",
     "pyarrow >= 11.0",
     "numpy >= 1.20",
     "matplotlib >= 2.0.0",
     "requests >= 2.18",
-    "xlrd > 1.1.0",
+    "python-calamine >= 0.1.7",
     "openpyxl >= 3.1.5",
     "docutils >= 0.14",
     "faker >= 18.4.0",
@@ -133,7 +132,7 @@ omit = [
 ]
 
 [tool.ruff]
-target-version = "py39"
+target-version = "py310"
 line-length = 120
 extend-exclude = ["*.ipynb", "doc/source/**/*.py"]
 

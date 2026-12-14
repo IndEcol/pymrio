@@ -1,6 +1,7 @@
 """test cases for all mathematical functions."""
 
 import os
+import pickle
 import sys
 
 import numpy as np
@@ -8,6 +9,8 @@ import numpy.testing as npt
 import pandas as pd
 import pandas.testing as pdt
 import pytest
+
+import pymrio
 
 TESTPATH = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.join(TESTPATH, ".."))
@@ -28,9 +31,11 @@ from pymrio.tools.iomath import calc_M_down  # noqa
 from pymrio.tools.iomath import calc_S  # noqa
 from pymrio.tools.iomath import calc_S_Y  # noqa
 from pymrio.tools.iomath import calc_x  # noqa
+from pymrio.tools.iomath import calc_x_diag  # noqa
 from pymrio.tools.iomath import calc_x_from_L  # noqa
 from pymrio.tools.iomath import calc_Z  # noqa
 from pymrio.tools.ioutil import diagonalize_columns_to_sectors  # noqa
+from pymrio.tools.ioutil import set_dom_block  # noqa
 
 
 # test data
@@ -830,3 +835,196 @@ def test_calc_accounts_matches_dense_product():
     pdt.assert_frame_equal(D_imp, pd.DataFrame(S @ x_trade), check_exact=False, rtol=1e-12)
     npt.assert_allclose(D_pba.to_numpy(), S.to_numpy() * x_diag.to_numpy().sum(1), rtol=1e-12)
     npt.assert_allclose(D_exp.to_numpy(), S.to_numpy() * x_trade.to_numpy().sum(1), rtol=1e-12)
+
+
+def test_calc_accounts_named_tuple():
+    """calc_accounts returns a named tuple which still unpacks like a tuple (GH #80)."""
+    rng = np.random.default_rng(2)
+    idx = pd.MultiIndex.from_product([["r1", "r2"], ["s1", "s2"]], names=["region", "sector"])
+    L = pd.DataFrame(rng.random((4, 4)), index=idx, columns=idx)
+    S = pd.DataFrame(rng.random((2, 4)), columns=idx)
+    Y = pd.DataFrame(rng.random((4, 2)), index=idx, columns=pd.Index(["r1", "r2"], name="region"))
+
+    accounts = calc_accounts(S, L, Y)
+    D_cba, D_pba, D_imp, D_exp = accounts
+
+    assert accounts._fields == ("D_cba", "D_pba", "D_imp", "D_exp")
+    pdt.assert_frame_equal(accounts.D_cba, D_cba)
+    pdt.assert_frame_equal(accounts.D_pba, D_pba)
+    pdt.assert_frame_equal(accounts.D_imp, D_imp)
+    pdt.assert_frame_equal(accounts.D_exp, D_exp)
+    pdt.assert_frame_equal(accounts[0], accounts.D_cba)
+
+    # results can be passed between processes
+    unpickled = pickle.loads(pickle.dumps(accounts))
+    pdt.assert_frame_equal(unpickled.D_imp, accounts.D_imp)
+    gross_trade = calc_gross_trade(L, Y)
+    pdt.assert_frame_equal(pickle.loads(pickle.dumps(gross_trade)).totals, gross_trade.totals)
+
+
+@pytest.mark.parametrize("share", [3e-2, 1e-3, 1.5e-4, 1e-8, 1e-14, 0.0])
+@pytest.mark.parametrize("mixed_sign", [False, True])
+def test_calc_accounts_tiny_trade_share(share, mixed_sign):
+    """Traded accounts stay accurate when one region barely trades, down to not at all."""
+    rng = np.random.default_rng(11)
+    regions = ["r1", "r2", "r3", "r4"]
+    idx = pd.MultiIndex.from_product([regions, ["s1", "s2", "s3", "s4", "s5"]], names=["region", "sector"])
+    own = np.asarray(idx.get_level_values("region") == "r2")
+    L = np.eye(20) + rng.random((20, 20)) * 0.2
+    L[np.ix_(~own, own)] *= share
+    L[np.ix_(own, ~own)] *= share
+    Y = rng.random((20, 4)) + 0.1
+    Y[~own, 1] *= share
+    Y[np.ix_(own, [0, 2, 3])] *= share
+    S = rng.standard_normal((4, 20)) if mixed_sign else rng.random((4, 20)) + 0.1
+    L = pd.DataFrame(L, index=idx, columns=idx)
+    S = pd.DataFrame(S, columns=idx)
+    Y = pd.DataFrame(Y, index=idx, columns=pd.Index(regions, name="region"))
+
+    _, _, D_imp, D_exp = calc_accounts(S, L, Y)
+
+    x_trade = L @ diagonalize_columns_to_sectors(Y)
+    for reg in regions:
+        x_trade.loc[reg, reg] = 0
+    # error relative to the magnitude of the traded terms, so exact zeros must stay exact
+    scale = np.abs(S.to_numpy()) @ np.abs(x_trade.to_numpy())
+    assert (np.abs(D_imp.to_numpy() - (S @ x_trade).to_numpy()) <= 1e-13 * scale).all()
+    x_exp = x_trade.to_numpy().sum(1)
+    assert (np.abs(D_exp.to_numpy() - S.to_numpy() * x_exp) <= 1e-13 * np.abs(S.to_numpy() * x_exp)).all()
+
+
+def test_calc_accounts_nan_in_domestic_block():
+    """A NaN in a domestic block of L stays out of the traded accounts, as set_dom_block drops it."""
+    rng = np.random.default_rng(3)
+    idx = pd.MultiIndex.from_product([["r1", "r2"], ["s1", "s2"]], names=["region", "sector"])
+    L = pd.DataFrame(np.eye(4) + rng.random((4, 4)) * 0.2, index=idx, columns=idx)
+    L.iloc[0, 1] = np.nan
+    S = pd.DataFrame(rng.random((3, 4)), columns=idx)
+    Y = pd.DataFrame(rng.random((4, 2)), index=idx, columns=pd.Index(["r1", "r2"], name="region"))
+
+    _, _, D_imp, D_exp = calc_accounts(S, L, Y)
+
+    # the per-sector product, as L @ diagonalize_columns_to_sectors(Y) would spread the NaN through 0 * NaN
+    x_trade = calc_x_diag(L, Y)
+    for reg in ["r1", "r2"]:
+        x_trade.loc[reg, reg] = 0
+    pdt.assert_frame_equal(D_imp, pd.DataFrame(S @ x_trade), check_exact=False, rtol=1e-12)
+    pdt.assert_frame_equal(D_exp, calc_F(S, x_trade.sum(axis=1)), check_exact=False, rtol=1e-12)
+
+
+@pytest.mark.parametrize("dtype", ["float64", "mixed"])
+def test_set_dom_block_region_missing_from_columns(dtype):
+    """Row regions without columns are left as they are and add no columns, on both paths."""
+    idx = pd.MultiIndex.from_product([["r1", "r2", "r3"], ["s1", "s2"]], names=["region", "sector"])
+    cols = pd.MultiIndex.from_product([["r2", "r3"], ["c1", "c2"]], names=["region", "category"])
+    df = pd.DataFrame(np.arange(24, dtype=float).reshape(6, 4) + 1, index=idx, columns=cols)
+    if dtype == "mixed":
+        df = df.astype({("r3", "c2"): "int64"})  # takes the pandas path
+    expected = df.copy()
+    expected.iloc[2:4, 0:2] = 0
+    expected.iloc[4:6, 2:4] = 0
+
+    res = set_dom_block(df)
+
+    pdt.assert_index_equal(res.columns, df.columns)
+    pdt.assert_frame_equal(res, expected)
+
+
+def test_calc_all_with_region_subset_in_Y():
+    """Y restricted to some regions gives traded accounts on the D_cba columns, without NaNs."""
+    io = pymrio.load_test()
+    io.Y = io.Y.loc[:, ["reg2", "reg3"]]
+    io.calc_all()
+    D_cba = io.emissions.D_cba
+    D_pba = io.emissions.D_pba
+    D_imp = io.emissions.D_imp
+    D_exp = io.emissions.D_exp
+
+    pdt.assert_index_equal(D_imp.columns, D_cba.columns)
+    assert not D_imp.isna().any().any()
+    assert not D_exp.isna().any().any()
+
+    x_trade = calc_x_diag(io.L, io.Y.T.groupby(level="region", sort=False).sum().T)
+    for reg in ["reg2", "reg3"]:
+        x_trade.loc[reg, reg] = 0
+    pdt.assert_frame_equal(D_imp, pd.DataFrame(io.emissions.S @ x_trade), check_exact=False, rtol=1e-12)
+    # fp = terr + imp - exp on the total level
+    pdt.assert_series_equal(
+        D_cba.sum(axis=1),
+        D_pba.sum(axis=1) + D_imp.sum(axis=1) - D_exp.sum(axis=1),
+        check_exact=False,
+        rtol=1e-10,
+    )
+
+
+def test_calc_gross_trade_with_region_subset_in_Y():
+    """Y covering only some regions gives the same flows as Y with zero demand elsewhere."""
+    io = pymrio.load_test()
+    Y_sub = io.Y.loc[:, ["reg2", "reg3"]]
+    Y_zero = io.Y.copy()
+    Y_zero.loc[:, ~Y_zero.columns.get_level_values("region").isin(["reg2", "reg3"])] = 0
+
+    sub = calc_gross_trade(io.Z, Y_sub)
+    full = calc_gross_trade(io.Z, Y_zero)
+
+    assert not sub.bilat_flows.isna().any().any()
+    pdt.assert_frame_equal(sub.bilat_flows, full.bilat_flows)
+    pdt.assert_frame_equal(sub.totals, full.totals)
+
+
+def test_calc_gross_trade_imports():
+    """Gross imports are the flows from all other regions; world imports equal world exports."""
+    io = pymrio.load_test()
+    gt = calc_gross_trade(io.Z, io.Y)
+
+    for importer in io.get_regions():
+        for sector in io.get_sectors():
+            expected = sum(
+                io.Z.loc[(exporter, sector), importer].sum() + io.Y.loc[(exporter, sector), importer].sum()
+                for exporter in io.get_regions()
+                if exporter != importer
+            )
+            assert gt.totals.loc[(importer, sector), "imports"] == pytest.approx(expected)
+
+    assert gt.totals["imports"].sum() == pytest.approx(gt.totals["exports"].sum())
+    pdt.assert_series_equal(gt.totals["exports"], gt.bilat_flows.sum(axis=1), check_names=False)
+
+
+def test_calc_gross_trade_unnamed_levels():
+    """Without index level names, the first levels are used as region and sector."""
+    io = pymrio.load_test()
+    named = calc_gross_trade(io.Z, io.Y)
+
+    Z = io.Z.copy()
+    Y = io.Y.copy()
+    Z.index.names = [None, None]
+    Z.columns.names = [None, None]
+    Y.index.names = [None, None]
+    Y.columns.names = [None, None]
+    unnamed = calc_gross_trade(Z, Y)
+
+    npt.assert_allclose(unnamed.bilat_flows.to_numpy(), named.bilat_flows.to_numpy())
+    npt.assert_allclose(unnamed.totals.to_numpy(), named.totals.to_numpy())
+    assert list(unnamed.bilat_flows.columns) == list(named.bilat_flows.columns)
+
+
+def test_calc_gross_trade_extra_region_in_Y():
+    """A final demand region which is not in Z (e.g. a statistical discrepancy) is kept as a trade partner."""
+    io = pymrio.load_test()
+    disc = pd.DataFrame(
+        np.arange(1, len(io.Y.index) + 1, dtype=float),
+        index=io.Y.index,
+        columns=pd.MultiIndex.from_tuples([("DISC", "DISC")], names=io.Y.columns.names),
+    )
+    Y = pd.concat([io.Y, disc], axis=1)
+
+    gt = calc_gross_trade(io.Z, Y)
+    base = calc_gross_trade(io.Z, io.Y)
+
+    assert list(gt.bilat_flows.columns) == [*io.get_regions(), "DISC"]
+    npt.assert_allclose(gt.bilat_flows["DISC"].to_numpy(), disc.iloc[:, 0].to_numpy())
+    pdt.assert_frame_equal(gt.bilat_flows[list(io.get_regions())], base.bilat_flows)
+    npt.assert_allclose(
+        gt.totals["exports"].to_numpy(),
+        base.totals["exports"].to_numpy() + disc.iloc[:, 0].to_numpy(),
+    )

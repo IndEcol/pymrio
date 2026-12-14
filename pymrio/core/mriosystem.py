@@ -18,7 +18,6 @@ import typing
 import warnings
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Union
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -45,15 +44,25 @@ from pymrio.tools.iomath import (
     calc_S,
     calc_S_Y,
     calc_x,
+    calc_x_diag,
     calc_x_from_L,
     calc_Z,
     recalc_M,
 )
 from pymrio.tools.iometadata import MRIOMetaData
+from pymrio.tools.iospa import calc_spa
 
 # internal functions
 # def _warn_deprecation(message):  # pragma: no cover
 #     warnings.warn(message, DeprecationWarning, stacklevel=2)
+
+
+def _aggregate_Y(Y):
+    """Sum final demand across categories, one column per region."""
+    try:
+        return Y.T.groupby(level="region", sort=False).sum().T
+    except (AssertionError, KeyError):
+        return Y.T.groupby(level=0, sort=False).sum().T
 
 
 # Constants for column name validation
@@ -448,7 +457,7 @@ class _BaseSystem:
             warnings.warn("No attributes available to get sectors", stacklevel=2)
             return None
 
-    def get_DataFrame(self, data=False, with_unit=True, with_population=True) -> Iterator[Union[pd.DataFrame, str]]:
+    def get_DataFrame(self, data=False, with_unit=True, with_population=True) -> Iterator[pd.DataFrame | str]:
         """Yield all panda.DataFrames or there names.
 
         Notes
@@ -576,7 +585,7 @@ class _BaseSystem:
             warnings.warn(f'Unknown system type {str(type(self))} - set to "undef"', stacklevel=2)
             file_para["systemtype"] = "undef"
 
-        for df, df_name in zip(self.get_DataFrame(data=True), self.get_DataFrame()):
+        for df, df_name in zip(self.get_DataFrame(data=True), self.get_DataFrame(), strict=False):
             if type(df.index) is pd.MultiIndex:
                 nr_index_col = len(df.index.levels)
             else:
@@ -633,14 +642,14 @@ class _BaseSystem:
 
         """
         if type(regions) is list:
-            regions = dict(zip(self.get_regions(), regions))
+            regions = dict(zip(self.get_regions(), regions, strict=False))
 
-        for iodf_name, iodf in zip(self.get_DataFrame(data=False), self.get_DataFrame(data=True)):
+        for iodf_name, iodf in zip(self.get_DataFrame(data=False), self.get_DataFrame(data=True), strict=False):
             self.__dict__[iodf_name] = iodf.rename(index=regions, columns=regions)
 
         try:
             for ext in self.get_extensions(data=True):
-                for extdf_name, extdf in zip(ext.get_DataFrame(data=False), ext.get_DataFrame(data=True)):
+                for extdf_name, extdf in zip(ext.get_DataFrame(data=False), ext.get_DataFrame(data=True), strict=False):
                     ext.__dict__[extdf_name] = extdf.rename(index=regions, columns=regions)
         except Exception as _:
             pass
@@ -661,14 +670,14 @@ class _BaseSystem:
 
         """
         if type(sectors) is list:
-            sectors = dict(zip(self.get_sectors(), sectors))
+            sectors = dict(zip(self.get_sectors(), sectors, strict=False))
 
-        for iodf_name, iodf in zip(self.get_DataFrame(data=False), self.get_DataFrame(data=True)):
+        for iodf_name, iodf in zip(self.get_DataFrame(data=False), self.get_DataFrame(data=True), strict=False):
             self.__dict__[iodf_name] = iodf.rename(index=sectors, columns=sectors)
 
         try:
             for ext in self.get_extensions(data=True):
-                for extdf_name, extdf in zip(ext.get_DataFrame(data=False), ext.get_DataFrame(data=True)):
+                for extdf_name, extdf in zip(ext.get_DataFrame(data=False), ext.get_DataFrame(data=True), strict=False):
                     ext.__dict__[extdf_name] = extdf.rename(index=sectors, columns=sectors)
         except Exception as _e:
             pass
@@ -688,14 +697,14 @@ class _BaseSystem:
 
         """
         if type(Y_categories) is list:
-            Y_categories = dict(zip(self.get_Y_categories(), Y_categories))
+            Y_categories = dict(zip(self.get_Y_categories(), Y_categories, strict=False))
 
-        for iodf_name, iodf in zip(self.get_DataFrame(data=False), self.get_DataFrame(data=True)):
+        for iodf_name, iodf in zip(self.get_DataFrame(data=False), self.get_DataFrame(data=True), strict=False):
             self.__dict__[iodf_name] = iodf.rename(index=Y_categories, columns=Y_categories)
 
         try:
             for ext in self.get_extensions(data=True):
-                for extdf_name, extdf in zip(ext.get_DataFrame(data=False), ext.get_DataFrame(data=True)):
+                for extdf_name, extdf in zip(ext.get_DataFrame(data=False), ext.get_DataFrame(data=True), strict=False):
                     ext.__dict__[extdf_name] = extdf.rename(index=Y_categories, columns=Y_categories)
         except Exception:
             pass
@@ -1001,7 +1010,7 @@ class Extension(_BaseSystem):
         """Return string representation."""
         return super().__str__("Extension {} with parameters: ").format(self.name)
 
-    def calc_system(self, x, Y, Y_agg=None, L=None, G=None, population=None):
+    def calc_system(self, x, Y, Y_agg=None, L=None, G=None, population=None, x_diag=None):
         """Calculate the missing part of the extension plus accounts.
 
         This method allows to specify an aggregated Y_agg for the
@@ -1042,17 +1051,15 @@ class Extension(_BaseSystem):
             M_down is not calculated.
         population : pandas.DataFrame or np.array, optional
             Row vector with population per region
+        x_diag : pandas.DataFrame, optional
+            calc_x_diag(L, Y_agg), shared across extensions. Calculated if None.
         """
         # TODO This should only be used for calculating the full system.
         # TODO There needs to be a new method for calculating the system
         # for a different demand vector in here
 
         if Y_agg is None:
-            try:
-                Y_agg = Y.T.groupby(level="region", sort=False).sum().T
-
-            except (AssertionError, KeyError):
-                Y_agg = Y.T.groupby(level=0, sort=False).sum().T
+            Y_agg = _aggregate_Y(Y)
 
         y_vec = Y.sum(axis=0)
 
@@ -1078,12 +1085,7 @@ class Extension(_BaseSystem):
                 logging.debug(f"{self.name} - M calculated based on L")
             else:
                 try:
-                    self.M = recalc_M(
-                        self.S,
-                        self.D_cba,
-                        Y=Y_agg,
-                        nr_sectors=self.get_sectors().size,
-                    )
+                    self.M = recalc_M(self.S, self.D_cba, Y=Y_agg)
                     logging.debug(f"{self.name} - M calculated based on D_cba and Y")
                 except Exception as ex:
                     logging.debug(f"Recalculation of M not possible - cause: {ex}")
@@ -1108,7 +1110,7 @@ class Extension(_BaseSystem):
             if L is None:
                 logging.debug("Not possilbe to calculate D accounts - L not present")
                 return None
-            self.D_cba, self.D_pba, self.D_imp, self.D_exp = calc_accounts(self.S, L, Y_agg)
+            self.D_cba, self.D_pba, self.D_imp, self.D_exp = calc_accounts(self.S, L, Y_agg, x_diag=x_diag)
             logging.debug(f"{self.name} - Accounts D calculated")
 
         # aggregate to country
@@ -1330,7 +1332,7 @@ class Extension(_BaseSystem):
         format : string, optional
             file format of the report:
             'rst'(default), 'html', 'latex', ...
-            except for rst all depend on the module docutils (all writer_name
+            except for rst all depend on the module docutils (all writer names
             from docutils can be used as format)
         ffname : string, optional
             root file name (without extension, per_capita or per_region will be
@@ -1443,6 +1445,7 @@ class Extension(_BaseSystem):
             if format != "rst":
                 try:
                     import docutils.core as dc
+                    from docutils.writers import get_writer_class
 
                     if format == "tex":
                         format = "latex"
@@ -1450,7 +1453,7 @@ class Extension(_BaseSystem):
                         warnings.filterwarnings("ignore", category=DeprecationWarning)
                         fin_txt = dc.publish_string(
                             fin_txt,
-                            writer_name=format,
+                            writer=get_writer_class(format)(),
                             settings_overrides={"output_encoding": "unicode"},
                         )
 
@@ -1534,7 +1537,7 @@ class Extension(_BaseSystem):
         )
 
         retdict = {}
-        for rowname, data in zip(self.get_DataFrame(), self.get_DataFrame(data=True)):
+        for rowname, data in zip(self.get_DataFrame(), self.get_DataFrame(data=True), strict=False):
             retdict[rowname] = pd.DataFrame(data.loc[row])
         if name:
             retdict["name"] = name
@@ -1920,6 +1923,17 @@ class Extension(_BaseSystem):
             - One column "factor", which gives the multiplication factor for the
             conversion. If it is missing, it is set to 1.
 
+            - The entries of the constraining columns are regular expressions
+            which must match the whole entry of df_orig (fullmatch). This
+            allows to match several entries with one row (e.g. 'Emis.*'), but
+            literal names containing regex metacharacters (e.g. '(', ')', '.',
+            '+', '*', '?', '[') do not necessarily match themselves. For
+            example, 'Crops - Fibres (incl. cotton)' does not match the
+            identical stressor name, and its values are silently dropped from
+            the result. Escape such literal names before the conversion, e.g.
+            ``df_map["stressor"] = df_map["stressor"].map(re.escape)``.
+            The entries of the bridge columns (new names) are used literally.
+
 
             This is better explained with an example.
             Assuming a original dataframe df_orig with
@@ -2013,6 +2027,7 @@ class Extension(_BaseSystem):
         for df_name, df in zip(
             self.get_DataFrame(data=False, with_unit=False),
             self.get_DataFrame(data=True, with_unit=False),
+            strict=False,
         ):
             setattr(
                 new_extension,
@@ -2137,6 +2152,10 @@ class IOSystem(_BaseSystem):
         self.unit = unit
         self.population = population
 
+        if isinstance(year, np.integer):
+            # numpy integers (e.g. from pandas) can not be stored in the json metadata
+            year = int(year)
+
         if meta:
             self.meta = meta
             self.meta.change_meta("name", name)
@@ -2152,6 +2171,8 @@ class IOSystem(_BaseSystem):
                 system=system,
                 version=version,
             )
+            self.meta.change_meta("year", year)
+            self.meta.change_meta("price", price)
 
         if not getattr(self.meta, "name", None):
             self.meta.change_meta("name", "IO")
@@ -2219,6 +2240,79 @@ class IOSystem(_BaseSystem):
 
         """
         return calc_gross_trade(Z=self.Z, Y=self.Y)
+
+    def calc_spa(self, extension, stressor, Y=None, *, max_depth=3, cutoff=0.0, top_n=100, max_nodes=1_000_000):
+        """Analyse production paths for one extension indicator.
+
+        Parameters
+        ----------
+        extension : str or Extension
+            Extension attribute name (for example, ``"emissions"``) or an
+            Extension instance with calculated direct intensities ``S``.
+        stressor : object
+            Exact row label in ``extension.S``. For a MultiIndex, pass the
+            complete tuple, for example ``("emission_type1", "air")``.
+        Y : pandas.Series or pandas.DataFrame, optional
+            Selected final demand, with all industry rows. Defaults to
+            ``self.Y``. Select consumer columns with pandas before calling;
+            each column remains separate. Aggregate columns explicitly when
+            analysing a combined bundle.
+        max_depth : int, optional
+            Maximum intermediate transactions, default 3. Zero keeps direct
+            production for final demand only.
+        cutoff : float, optional
+            Minimum absolute path contribution in indicator units, default 0.
+        top_n : int or None, optional
+            Maximum retained paths across demand columns, default 100.
+            None retains all paths meeting the cutoff.
+        max_nodes : int, optional
+            Maximum examined path prefixes, default 1,000,000. Exceeding the
+            limit raises RuntimeError without returning partial results.
+
+        Returns
+        -------
+        SPAResult
+            Ranked paths, exact tier totals, and per-consumer footprint and
+            residual accounting, including the indicator label and its unit.
+
+        Notes
+        -----
+        Call :meth:`calc_all` first to calculate ``A`` and the extension's
+        ``S``. This method does not modify or recalculate the IOSystem.
+        Direct final-demand extension flows ``F_Y`` are excluded. See
+        :func:`pymrio.calc_spa` for signed-value and convergence conventions.
+
+        Examples
+        --------
+        >>> import pymrio
+        >>> io = pymrio.load_test().calc_all()
+        >>> result = io.calc_spa("emissions", ("emission_type1", "air"), max_depth=1)
+        >>> result.unit
+        'kg'
+        """
+        if isinstance(extension, str):
+            extension = getattr(self, extension, None)
+        if not isinstance(extension, Extension):
+            raise ValueError("extension must name an existing Extension or be an Extension instance")
+        if self.A is None or extension.S is None:
+            raise ValueError("SPA requires A and extension.S; call calc_all() first")
+        if not extension.S.index.is_unique:
+            raise ValueError("Extension indicator labels must be unique")
+        position = extension.S.index.get_loc(stressor)
+        if not isinstance(position, (int, np.integer)):
+            raise ValueError("stressor must select exactly one complete indicator label")
+        result = calc_spa(
+            self.A,
+            extension.S.iloc[[position]],
+            self.Y if Y is None else Y,
+            max_depth=max_depth,
+            cutoff=cutoff,
+            top_n=top_n,
+            max_nodes=max_nodes,
+        )
+        if extension.unit is not None and stressor in extension.unit.index:
+            result.unit = extension.unit.loc[[stressor], "unit"].iloc[0]
+        return result
 
     def calc_all(self, include_ghosh=False):
         """Calculate missing parts of the IOSystem and all extensions.
@@ -2329,6 +2423,14 @@ class IOSystem(_BaseSystem):
         if isinstance(extensions, str):
             extensions = [extensions]
 
+        accounts = ("D_cba", "D_pba", "D_imp", "D_exp")
+        x_diag = None
+        if self.L is not None and any(getattr(getattr(self, e), a) is None for e in extensions for a in accounts):
+            # the same for every extension, so calculate it once
+            if Y_agg is None:
+                Y_agg = _aggregate_Y(self.Y)
+            x_diag = calc_x_diag(self.L, Y_agg)
+
         for ext_name in extensions:
             self.meta._add_modify(f"Calculating accounts for extension {ext_name}")
             ext = getattr(self, ext_name)
@@ -2339,6 +2441,7 @@ class IOSystem(_BaseSystem):
                 G=self.G,
                 Y_agg=Y_agg,
                 population=self.population,
+                x_diag=x_diag,
             )
         return self
 
@@ -2374,7 +2477,7 @@ class IOSystem(_BaseSystem):
         format : string, optional
             file format of the report:
             'rst'(default), 'html', 'latex', ...
-            except for rst all depend on the module docutils (all writer_name
+            except for rst all depend on the module docutils (all writer names
             from docutils can be used as format)
         ffname : string, optional
             root file name (without extension, per_capita or per_region will be
@@ -2666,7 +2769,7 @@ class IOSystem(_BaseSystem):
         ext_data = self.get_extensions(names=extensions, data=True)
 
         result = {}
-        for ext_name, _inst_name, ext in zip(extensions, instance_names, ext_data):
+        for ext_name, _inst_name, ext in zip(extensions, instance_names, ext_data, strict=False):
             method_fun = getattr(ext, method)
             result[ext_name] = method_fun(*args, **kwargs)
         return result
@@ -2792,6 +2895,7 @@ class IOSystem(_BaseSystem):
         for ext, ext_name in zip(
             self.get_extensions(data=True),
             self.get_extensions(instance_names=True),
+            strict=False,
         ):
             ext_path = ioutil.fs_url(fs, posixpath.join(fs_path, ext_name))
 
@@ -3092,6 +3196,7 @@ class IOSystem(_BaseSystem):
             for ik_name, ik_df in zip(
                 extension.get_DataFrame(data=False, with_unit=False),
                 extension.get_DataFrame(data=True, with_unit=False),
+                strict=False,
             ):
                 # Without unit - this is reset aftwards if necessary
                 if ik_df.index.names == ["region", "sector"] == ik_df.columns.names:
@@ -3210,6 +3315,19 @@ class IOSystem(_BaseSystem):
 
             - One column "factor", which gives the multiplication factor for
               the conversion. If it is missing, it is set to 1.
+
+            - The entries of the constraining columns are regular expressions
+              which must match the whole entry of df_orig (fullmatch). This
+              allows to match several entries with one row (e.g. 'Emis.*'),
+              but literal names containing regex metacharacters (e.g. '(',
+              ')', '.', '+', '*', '?', '[') do not necessarily match
+              themselves. For example, 'Crops - Fibres (incl. cotton)' does
+              not match the identical stressor name, and its values are
+              silently dropped from the result. Escape such literal names
+              before the conversion, e.g.
+              ``df_map["stressor"] = df_map["stressor"].map(re.escape)``.
+              The entries of the bridge columns (new names) are used
+              literally.
 
             This is better explained with an example.
 
@@ -3606,6 +3724,17 @@ def extension_convert(
         - One column "factor", which gives the multiplication factor for the
           conversion. If it is missing, it is set to 1.
 
+        - The entries of the constraining columns are regular expressions
+          which must match the whole entry of df_orig (fullmatch). This
+          allows to match several entries with one row (e.g. 'Emis.*'), but
+          literal names containing regex metacharacters (e.g. '(', ')', '.',
+          '+', '*', '?', '[') do not necessarily match themselves. For
+          example, 'Crops - Fibres (incl. cotton)' does not match the
+          identical stressor name, and its values are silently dropped from
+          the result. Escape such literal names before the conversion, e.g.
+          ``df_map["stressor"] = df_map["stressor"].map(re.escape)``.
+          The entries of the bridge columns (new names) are used literally.
+
         This is better explained with an example.
 
         Assuming a original dataframe df_orig with
@@ -3732,6 +3861,7 @@ def extension_convert(
     for df, df_name in zip(
         result_ext.get_DataFrame(data=True, with_unit=True),
         result_ext.get_DataFrame(data=False, with_unit=True),
+        strict=False,
     ):
         if df_name == "unit":
             df_result = df.groupby(level=df.index.names).agg(lambda x: ",".join(set(x)))

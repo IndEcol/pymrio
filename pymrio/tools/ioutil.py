@@ -13,7 +13,6 @@ import zipfile
 from collections import namedtuple
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Union
 
 import fsspec
 import numpy as np
@@ -293,7 +292,7 @@ def build_agg_matrix(agg_vector, pos_dict=None):
     return agg_matrix
 
 
-def diagonalize_columns_to_sectors(df: pd.DataFrame, sector_index_level: Union[str, int] = "sector") -> pd.DataFrame:
+def diagonalize_columns_to_sectors(df: pd.DataFrame, sector_index_level: str | int = "sector") -> pd.DataFrame:
     """Add the resolution of the rows to columns by diagonalizing.
 
     Parameters
@@ -389,7 +388,8 @@ def set_dom_block(df: pd.DataFrame, value: float = 0) -> pd.DataFrame:
     """Set domestic blocks to value (0 by default).
 
     Requires that the region is the top index in the multiindex
-    hierarchy (default case in pymrio).
+    hierarchy (default case in pymrio). Rows of regions missing from the
+    columns are left unchanged and no columns are added.
 
     Parameters
     ----------
@@ -401,18 +401,16 @@ def set_dom_block(df: pd.DataFrame, value: float = 0) -> pd.DataFrame:
     pd.DataFrame
 
     """
-    regions = df.index.get_level_values(0).unique()
     row_regions = df.index.get_level_values(0)
     col_regions = df.columns.get_level_values(0)
+    # Only regions on both axes have a domestic block; setting .loc[reg, reg]
+    # for a region missing from the columns would add new columns.
+    regions = row_regions.unique()
+    regions = regions[regions.isin(col_regions)]
     dtypes = df.dtypes.unique()
     # Setting the blocks in a numpy copy avoids pandas setting one column at a time.
-    # Mixed or upcasting dtypes and regions missing from the columns keep the pandas path.
-    if (
-        len(dtypes) == 1
-        and isinstance(dtypes[0], np.dtype)
-        and np.result_type(dtypes[0], value) == dtypes[0]
-        and regions.isin(col_regions).all()
-    ):
+    # Mixed or upcasting dtypes keep the pandas path.
+    if len(dtypes) == 1 and isinstance(dtypes[0], np.dtype) and np.result_type(dtypes[0], value) == dtypes[0]:
         arr = df.to_numpy(copy=True)
         for reg in regions:
             arr[np.ix_(row_regions == reg, col_regions == reg)] = value
@@ -1338,6 +1336,17 @@ def convert(
         - One column "factor", which gives the multiplication factor for the
           conversion. If it is missing, it is set to 1.
 
+        - The entries of the constraining columns are regular expressions
+          which must match the whole entry of df_orig (fullmatch). This
+          allows to match several entries with one row (e.g. 'Emis.*'), but
+          literal names containing regex metacharacters (e.g. '(', ')', '.',
+          '+', '*', '?', '[') do not necessarily match themselves. For
+          example, 'Crops - Fibres (incl. cotton)' does not match the
+          identical stressor name, and its values are silently dropped from
+          the result. Escape such literal names before the conversion, e.g.
+          ``df_map["stressor"] = df_map["stressor"].map(re.escape)``.
+          The entries of the bridge columns (new names) are used literally.
+
 
         This is better explained with an example.
         Assuming a original dataframe df_orig with
@@ -1478,34 +1487,35 @@ def convert(
                 _old_index.insert(len(_old_index.columns), bridge.new, new_index_value)
                 df_collected.index = pd.MultiIndex.from_frame(_old_index)
 
-            else:
-                for idx_old_names in df_collected.index.names:
-                    if bridge.orig in idx_old_names:
-                        # rename the index names
-                        if isinstance(df_collected.index, pd.MultiIndex):
-                            df_collected.index = df_collected.index.set_names(bridge.new, level=idx_old_names)
-                        else:
-                            df_collected.index = df_collected.index.set_names(bridge.new, level=None)
+            elif bridge.orig in df_collected.index.names:
+                # exact match of the level name: a substring match would also
+                # rename levels which only contain the name (e.g. 'stressor'
+                # in 'stressor_compartment')
+                # rename the index names
+                if isinstance(df_collected.index, pd.MultiIndex):
+                    df_collected.index = df_collected.index.set_names(bridge.new, level=bridge.orig)
+                else:
+                    df_collected.index = df_collected.index.set_names(bridge.new, level=None)
 
-                        # rename the actual index values
-                        df_collected = df_collected.reset_index(level=bridge.new)
-                        for row in df_cur_map.reset_index().iterrows():
-                            new_row_name = row[1][bridge.raw]
-                            old_row_name = row[1][bridge.orig]
-                            df_collected.loc[:, bridge.new] = df_collected.loc[:, bridge.new].str.replace(
-                                pat=old_row_name, repl=new_row_name, regex=True
-                            )
+                # rename the actual index values: all collected
+                # entries were fully matched by a row of the current
+                # map, which all share the same new bridge value.
+                # Assign it directly (a regex substring replace would
+                # also rewrite names which only contain an old name,
+                # see GH #171)
+                df_collected = df_collected.reset_index(level=bridge.new)
+                df_collected.loc[:, bridge.new] = df_cur_map.index.get_level_values(bridge.raw)[0]
 
-                        # put the index back
-                        if df_collected.index.name is None:
-                            # The case with a single index where the
-                            # previous reset index
-                            # left only a numerical index
-                            df_collected = df_collected.set_index(bridge.new, drop=True, append=False)
-                        else:
-                            df_collected = df_collected.set_index(bridge.new, drop=True, append=True)
+                # put the index back
+                if df_collected.index.name is None:
+                    # The case with a single index where the
+                    # previous reset index
+                    # left only a numerical index
+                    df_collected = df_collected.set_index(bridge.new, drop=True, append=False)
+                else:
+                    df_collected = df_collected.set_index(bridge.new, drop=True, append=True)
 
-                        already_renamed[bridge.orig] = bridge
+                already_renamed[bridge.orig] = bridge
 
         res_collector.append(df_collected.groupby(by=df_collected.index.names).agg(agg_func))
 

@@ -1,6 +1,7 @@
 """Test cases for all util functions."""
 
 import os
+import re
 import string
 import sys
 from collections import namedtuple
@@ -530,11 +531,8 @@ def test_convert_rename_spread_index():
         data=[
             ["em1", "emission1", "to_air", "to_air (unspecified)"],
             ["em2", "emission2", "to_air", "to_air (specified)"],
-            [
-                "em3",
-                "emission3",
-                "to_water",
-            ],
+            # missing class2 entry, explicitly NaN (pandas 4 rejects ragged rows)
+            ["em3", "emission3", "to_water", np.nan],
         ],
     )
 
@@ -628,6 +626,128 @@ def test_convert_rename_spread_index():
     )
     rename_bridge_level2_indexed.index.names = ["stressor", "comp", "class"]
     pdt.assert_index_equal(rename_bridge_level2_indexed.index, ren_multi2_comp.index, check_order=False)
+
+
+def test_convert_rename_only_full_matches():
+    """Names containing another mapped name as substring are not mangled (GH #171)."""
+    to_conv = pd.DataFrame(
+        data=[[1.0, 2.0], [3.0, 4.0], [5.0, 6.0], [7.0, 8.0]],
+        index=pd.Index(
+            [
+                "FF - Natural gas",
+                "FF - Natural gas liquids",
+                "Crops - Rice",
+                "Crops - Wheat",
+            ],
+            name="stressor",
+        ),
+        columns=pd.Index(["r1", "r2"], name="region"),
+    )
+
+    group_map = pd.DataFrame(
+        columns=["stressor", "group__stressor"],
+        data=[
+            ["FF - Natural gas", "Fossil"],
+            ["FF - Natural gas liquids", "Fossil"],
+            ["Crops - Rice", "Biomass"],
+            ["Crops - Wheat", "Biomass"],
+        ],
+    )
+
+    res = convert(to_conv, group_map)
+    expected = pd.DataFrame(
+        data=[[12.0, 14.0], [4.0, 6.0]],
+        index=pd.Index(["Biomass", "Fossil"], name="group"),
+        columns=to_conv.columns,
+    )
+    pdt.assert_frame_equal(res, expected)
+    pdt.assert_series_equal(res.sum(), to_conv.sum())
+
+    # same with region constraints (stacked columns) and spreading
+    # to multiple new index levels
+    spread_map = pd.DataFrame(
+        columns=["stressor", "region", "group__stressor", "kind__stressor"],
+        data=[
+            ["FF - Natural gas", ".*", "Fossil", "Gas"],
+            ["FF - Natural gas liquids", ".*", "Fossil", "Gas"],
+            ["Crops - Rice", "r.*", "Biomass", "Crops"],
+            ["Crops - Wheat", "r.*", "Biomass", "Crops"],
+        ],
+    )
+    res_spread = convert(to_conv, spread_map)
+    pdt.assert_index_equal(
+        res_spread.index,
+        pd.MultiIndex.from_tuples([("Biomass", "Crops"), ("Fossil", "Gas")], names=["group", "kind"]),
+    )
+    npt.assert_allclose(res_spread.values, expected.values)
+
+
+def test_convert_regex_metacharacters_escaped():
+    """Literal names with regex metacharacters need to be escaped (GH #171)."""
+    to_conv = pd.DataFrame(
+        data=[[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]],
+        index=pd.Index(
+            ["Crops - Fibres (incl. cotton)", "Crops - Rice", "FF - Coal"],
+            name="stressor",
+        ),
+        columns=pd.Index(["r1", "r2"], name="region"),
+    )
+    group_map = pd.DataFrame(
+        columns=["stressor", "group__stressor"],
+        data=[
+            ["Crops - Fibres (incl. cotton)", "Biomass"],
+            ["Crops - Rice", "Biomass"],
+            ["FF - Coal", "Fossil"],
+        ],
+    )
+
+    # unescaped: the name with parentheses does not match itself
+    res_unescaped = convert(to_conv, group_map.copy())
+    npt.assert_allclose(res_unescaped.loc["Biomass"].values, [3.0, 4.0])
+
+    # escaped: all values are kept
+    escaped_map = group_map.copy()
+    escaped_map["stressor"] = escaped_map["stressor"].map(re.escape)
+    res_escaped = convert(to_conv, escaped_map)
+    pdt.assert_index_equal(res_escaped.index, pd.Index(["Biomass", "Fossil"], name="group"))
+    npt.assert_allclose(res_escaped.loc["Biomass"].values, [4.0, 6.0])
+    pdt.assert_series_equal(res_escaped.sum(), to_conv.sum())
+
+
+def test_convert_level_name_substring():
+    """Only the level with exactly the bridged name is renamed.
+
+    A level whose name contains the bridged name ('stressor_compartment'
+    contains 'stressor') must be kept unchanged.
+    """
+    to_conv = pd.DataFrame(
+        data=[[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]],
+        index=pd.MultiIndex.from_tuples(
+            [("CO2", "air"), ("CH4", "air"), ("CO2", "water")],
+            names=["stressor", "stressor_compartment"],
+        ),
+        columns=pd.Index(["r1", "r2"], name="region"),
+    )
+    char_map = pd.DataFrame(
+        columns=["stressor", "impact__stressor", "factor"],
+        data=[["CO2", "GHG", 1.0], ["CH4", "GHG", 10.0]],
+    )
+
+    for drop in (True, False):
+        res = convert(to_conv, char_map, drop_not_bridged_index=drop)
+        control = convert(
+            to_conv.rename_axis(index={"stressor_compartment": "compartment"}),
+            char_map,
+            drop_not_bridged_index=drop,
+        )
+        if not drop:
+            control = control.rename_axis(index={"compartment": "stressor_compartment"})
+        pdt.assert_frame_equal(res, control)
+
+    res = convert(to_conv, char_map, drop_not_bridged_index=False)
+    assert res.index.names == ["impact", "stressor_compartment"]
+    npt.assert_allclose(res.loc[("GHG", "air")].values, [31.0, 42.0])
+    npt.assert_allclose(res.loc[("GHG", "water")].values, [5.0, 6.0])
 
 
 def test_convert_characterize():

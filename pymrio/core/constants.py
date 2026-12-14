@@ -29,6 +29,13 @@ GENERIC_NAMES = {
     "ext": "Extension",
 }
 
+EORA_DEPRECATION_MESSAGE = (
+    "{func} is deprecated and will be removed in a future pymrio release. "
+    "Eora is not an open database (access requires registration or a paid "
+    "subscription), so pymrio no longer maintains Eora support. Contributions "
+    "from Eora users are welcome, see https://github.com/IndEcol/pymrio/issues/186."
+)
+
 DEFAULT_FILE_NAMES = {
     "filepara": "file_parameters.json",
     "metadata": "metadata.json",

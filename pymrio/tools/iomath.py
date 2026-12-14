@@ -334,8 +334,8 @@ def calc_S(F, x):
 def calc_S_Y(F_Y, y):
     """Calculate extensions/factor inputs coefficients for the final demand.
 
-    Note:
-    ----
+    Notes
+    -----
     F_Y will be restricted to the item available in y for the calculation. This
     allows to use a subset of Y (just some regions for example) to be used for
     the calculations. Only works when using pandas DataFrames/Series.
@@ -387,8 +387,8 @@ def calc_F(S, x):
 def calc_F_Y(S_Y, y):
     """Calc total direct impacts from the impact coefficients of final demand.
 
-    Note:
-    ----
+    Notes
+    -----
     S_Y will be restricted to the item available in y for the calculation. This
     allows to use a subset of Y (just some regions for example) to be used for
     the calculations. Only works when using pandas DataFrames/Series.
@@ -539,40 +539,25 @@ def recalc_M(S, D_cba, Y):
     return M
 
 
-def calc_accounts(S, L, Y):
-    """Calculate sector specific cba and pba based accounts, imp and exp accounts.
+def calc_x_diag(L, Y):
+    """Calculate the industry output needed for each column of the diagonalized Y.
 
-    The total industry output x for the calculation
-    is recalculated from L and y
+    Equal to ``L @ diagonalize_columns_to_sectors(Y)``.
 
     Parameters
     ----------
     L : pandas.DataFrame
         Leontief input output table L
-    S : pandas.DataFrame
-        Direct impact coefficients
     Y : pandas.DataFrame
         Final demand: aggregated across categories or just one category, one
         column per country. Shape: rows as L, Y with just region names
 
     Returns
     -------
-    Tuple
-        (D_cba, D_pba, D_imp, D_exp)
-
-        Format: D_row x L_col (=nr_countries*nr_sectors)
-
-        - D_cba        Footprint per sector and country
-        - D_pba       Total factor use per producing sector and country
-        - D_imp       Factor use abroad to satisfy final demand in the consuming
-                      country, attributed to its demanded sectors
-        - D_exp       Factor use per producing sector and country to satisfy
-                      final demand in all other countries
+    pandas.DataFrame
+        Rows as L, columns (region, sector) of the consuming region and the
+        demanded sector
     """
-    # diagonalize each sector block per country
-    # this results in a disaggregated y with final demand per country per
-    # sector in one column
-
     if isinstance(Y.columns, pd.MultiIndex):
         raise ValueError("Column index of Y can not be a MultiIndex - aggregate the columns")
     sectors = Y.index.get_level_values("sector").unique()
@@ -587,13 +572,105 @@ def calc_accounts(S, L, Y):
         # dense product would do nr_sectors times the work.
         L_by_sector = L.to_numpy().reshape(L.shape[0], -1, nr_sectors)
         Y_by_sector = Y.to_numpy().reshape(-1, nr_sectors, Y.shape[1])
-        x_diag = pd.DataFrame(
+        return pd.DataFrame(
             np.einsum("irs,rsc->ics", L_by_sector, Y_by_sector, optimize=True).reshape(L.shape[0], -1),
             index=L.index,
             columns=pd.MultiIndex.from_product([Y.columns, sectors], names=[*Y.columns.names, "sector"]),
         )
+    return L @ ioutil.diagonalize_columns_to_sectors(Y)
+
+
+def _calc_traded(S, x_diag, D_cba):
+    """Return D_imp = S @ x_trade and x_exp, the row sums of x_trade (x_diag without its domestic blocks).
+
+    D_imp is D_cba minus the domestic block products, about 2/nr_regions of the work.
+    Entries where that difference falls below TAU of the domestic magnitude (cancellation,
+    an exact zero) or is not finite are recomputed from the traded part directly.
+    Only for float64; other dtypes take the direct path.
+    """
+    TAU = 1e-2  # the difference adds a relative error of about eps / TAU
+    row_reg = x_diag.index.get_level_values(0)
+    col_reg = x_diag.columns.get_level_values(0)
+    xd = x_diag.to_numpy()
+    cba = D_cba.to_numpy()
+    if isinstance(S, pd.DataFrame) and set(S.columns) == set(x_diag.index):
+        Sn = (S if S.columns.equals(x_diag.index) else S.reindex(columns=x_diag.index)).to_numpy()
     else:
-        x_diag = L @ ioutil.diagonalize_columns_to_sectors(Y)
+        Sn = None
+    if Sn is None or not row_reg.unique().isin(col_reg).all() or not all(a.dtype == np.float64 for a in (Sn, xd, cba)):
+        x_trade = ioutil.set_dom_block(x_diag, value=0)
+        return pd.DataFrame(S @ x_trade), x_trade.sum(axis=1)
+
+    D_imp = cba.copy()
+    x_exp = np.empty(len(xd), dtype=xd.dtype)
+    for reg in row_reg.unique():
+        rows = np.asarray(row_reg == reg)
+        cols = np.flatnonzero(col_reg == reg)
+        x_rows = xd[rows]
+        dom = x_rows[:, cols]
+        x_rows[:, cols] = 0
+        exp = x_rows.sum(axis=1)
+        x_exp[rows] = exp if np.isfinite(exp).all() else np.nansum(x_rows, axis=1)  # pandas sums skip NaN
+        S_reg = Sn[:, rows]
+        D_imp[:, cols] -= S_reg @ dom
+        imp = D_imp[:, cols]
+        # a non-finite domestic entry must not reach D_imp, where it is set to zero
+        bad = (np.abs(imp) < TAU * (np.abs(S_reg) @ np.abs(dom))) | ~np.isfinite(imp)
+        if bad.any():
+            stressors = np.flatnonzero(bad.any(axis=1))
+            redo = cols[bad.any(axis=0)]
+            x_redo = xd[:, redo]
+            x_redo[rows] = 0
+            D_imp[np.ix_(stressors, redo)] = Sn[stressors] @ x_redo
+    return (
+        pd.DataFrame(D_imp, index=D_cba.index, columns=D_cba.columns),
+        pd.Series(x_exp, index=x_diag.index),
+    )
+
+
+# module level named tuples (with matching names) so that results can be pickled
+Accounts = namedtuple("Accounts", "D_cba D_pba D_imp D_exp")
+GrossTrade = namedtuple("GrossTrade", "bilat_flows totals")
+
+
+def calc_accounts(S, L, Y, x_diag=None):
+    """Calculate sector specific cba and pba based accounts, imp and exp accounts.
+
+    The total industry output x for the calculation
+    is recalculated from L and y
+
+    Parameters
+    ----------
+    L : pandas.DataFrame
+        Leontief input output table L
+    S : pandas.DataFrame
+        Direct impact coefficients
+    Y : pandas.DataFrame
+        Final demand: aggregated across categories or just one category, one
+        column per country. Shape: rows as L, Y with just region names
+    x_diag : pandas.DataFrame, optional
+        calc_x_diag(L, Y), to reuse it across extensions; L and Y are then not
+        used for it. Calculated if None.
+
+    Returns
+    -------
+    namedtuple
+        Accounts(D_cba, D_pba, D_imp, D_exp). The accounts can be accessed
+        by name (e.g. ``result.D_cba``) or unpacked like a tuple.
+
+        Format: D_row x L_col (=nr_countries*nr_sectors)
+
+        - D_cba        Footprint per sector and country
+        - D_pba       Total factor use per producing sector and country
+        - D_imp       Factor use abroad to satisfy final demand in the consuming
+                      country, attributed to its demanded sectors
+        - D_exp       Factor use per producing sector and country to satisfy
+                      final demand in all other countries
+    """
+    if x_diag is None:
+        x_diag = calc_x_diag(L, Y)
+    elif not x_diag.index.equals(L.index):
+        raise ValueError("x_diag must be calc_x_diag(L, Y): its index differs from L")
 
     x_tot = x_diag.sum(axis=1)
 
@@ -607,17 +684,14 @@ def calc_accounts(S, L, Y):
     # these "regions", but not PBA accounts.
     D_pba = calc_F(S, x_tot)
 
-    # for the traded accounts set the domestic industry output to zero
-    x_trade = ioutil.set_dom_block(x_diag, value=0)
-    D_imp = pd.DataFrame(S @ x_trade)
-
-    x_exp = x_trade.sum(axis=1)
+    # the traded accounts use x_diag with the domestic industry output set to zero
+    D_imp, x_exp = _calc_traded(S, x_diag, D_cba)
 
     # D_exp = S.dot(np.diagflat(x_exp))
     # faster broadcasted version:
     D_exp = calc_F(S, x_exp)
 
-    return (D_cba, D_pba, D_imp, D_exp)
+    return Accounts(D_cba, D_pba, D_imp, D_exp)
 
 
 def calc_gross_trade(Z: pd.DataFrame, Y: pd.DataFrame) -> typing.NamedTuple(
@@ -659,7 +733,10 @@ def calc_gross_trade(Z: pd.DataFrame, Y: pd.DataFrame) -> typing.NamedTuple(
     Z_trade_agg = Z_trade_blocks.T.groupby(level=level_spec_Z, sort=False).agg("sum").T
     Y_trade_agg = Y_trade_blocks.T.groupby(level=level_spec_Y, sort=False).agg("sum").T
 
-    x_bilat = Z_trade_agg + Y_trade_agg
+    # Y can cover only some of the regions in Z (or extra pseudo-regions):
+    # align on all regions, keeping the order of Z, before adding.
+    regions = Z_trade_agg.columns.append(Y_trade_agg.columns.difference(Z_trade_agg.columns, sort=False))
+    x_bilat = Z_trade_agg.reindex(columns=regions, fill_value=0) + Y_trade_agg.reindex(columns=regions, fill_value=0)
 
     level_spec_x = "sector" if "sector" in x_bilat.index.names else 1
     gross_imports = pd.DataFrame(
@@ -671,4 +748,4 @@ def calc_gross_trade(Z: pd.DataFrame, Y: pd.DataFrame) -> typing.NamedTuple(
     # gross_exports first as the swaplevel in gross_imports rearanges sectors!
     gross_totals = gross_exports.join(gross_imports)
 
-    return namedtuple("gross_trade", "bilat_flows totals")(x_bilat, gross_totals)
+    return GrossTrade(x_bilat, gross_totals)

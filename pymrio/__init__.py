@@ -45,6 +45,7 @@ from pymrio.tools.iodownloader import (
     download_gloria,
     download_oecd,
     download_wiod2013,
+    download_wiod2016,
 )
 from pymrio.tools.iomath import (
     calc_A,
@@ -61,6 +62,7 @@ from pymrio.tools.iomath import (
     calc_S,
     calc_S_Y,
     calc_x,
+    calc_x_diag,
     calc_x_from_L,
     calc_Z,
 )
@@ -80,7 +82,9 @@ from pymrio.tools.ioparser import (
     parse_gloria_sut,
     parse_oecd,
     parse_wiod,
+    parse_wiod2016,
 )
+from pymrio.tools.iospa import SPAResult, calc_spa
 from pymrio.tools.ioutil import (
     build_agg_matrix,
     build_agg_vec,
@@ -117,6 +121,7 @@ __all__ = [
     "download_gloria",
     "download_oecd",
     "download_wiod2013",
+    "download_wiod2016",
     # fileio
     "load_all",
     "load",
@@ -138,8 +143,12 @@ __all__ = [
     "calc_S",
     "calc_S_Y",
     "calc_x",
+    "calc_x_diag",
     "calc_x_from_L",
     "calc_Z",
+    # tools.iospa
+    "SPAResult",
+    "calc_spa",
     # tools.iometadata
     "MRIOMetaData",
     # tools.ioparser
@@ -153,6 +162,7 @@ __all__ = [
     "parse_exiobase2",
     "parse_exiobase3",
     "parse_wiod",
+    "parse_wiod2016",
     "parse_oecd",
     "parse_eora26",
     "parse_gloria_sut",
