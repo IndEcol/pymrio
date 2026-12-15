@@ -2,8 +2,113 @@
 Changelog
 #########
 
-Unreleased
-**********
+*******************
+v0.8.0 - 20261215
+*******************
+
+New Features
+============
+
+* Add structural path analysis with ``calc_spa`` and ``IOSystem.calc_spa``.
+  ``SPAResult`` exposes ranked production paths, exact tier totals, and
+  per-consumer footprint and residual accounting. Signed inputs, bounded
+  traversal, and safe finite-depth pruning are supported. Add test-MRIO
+  examples, mathematical background, and independent numerical tests.
+* Add ``download_wiod2016`` and ``parse_wiod2016`` for the 2016 release of
+  WIOD (2000 - 2014, 43 countries and the rest of the world, 56 sectors) on
+  DataverseNL (doi:10.34894/PJ2M1C). The release has no environmental
+  extensions; the parser includes the value added and other factor inputs
+  and the employment data of the socio-economic accounts. Only the requested
+  years are extracted from the archive of all tables (#68).
+* ``calc_accounts`` returns a named tuple, so the accounts can be accessed by
+  name (``result.D_cba``); unpacking the result still works (#80).
+* The year of the MRIO is stored in the metadata (``meta.year``) by
+  ``IOSystem(year=...)``, ``parse_oecd``, ``parse_wiod``, ``parse_gloria`` and
+  ``parse_exiobase3`` (from the ``IOT_<year>_<system>`` name). ``IOSystem``
+  also keeps the ``price`` argument (#18).
+
+EXIOBASE
+========
+
+* Support the current release EXIOBASE 3.11.3 (doi:10.5281/zenodo.24117839,
+  1995 - 2024). It is downloaded by default by ``download_exiobase3`` and
+  parsed by ``parse_exiobase3``; the EXIOBASE documentation refers to this
+  release.
+* Fix ``download_exiobase3``, which found no files because Zenodo blocks
+  scraping of its record pages. Releases and files are now obtained from the
+  Zenodo REST API.
+* ``download_exiobase3`` accepts a ``version`` (e.g. ``"3.9.6"``) as an
+  alternative to ``doi`` for downloading a specific release. Downloads are
+  verified against the published checksums, and missing files or existing
+  files from another release raise a warning.
+* ``parse_exiobase3`` raises a ``ParserError`` for archives without pymrio
+  file parameters, such as the EXIOBASE supply-use tables (#130).
+* Fix ``parse_exiobase2`` ignoring a characterisation file passed as
+  ``charact``, and storing the impact units under a misspelled key
+  (``impact.unit`` was always empty).
+
+Bugfixes
+========
+
+* Fix ``download_wiod2013``, which failed because www.wiod.org is offline.
+  The WIOD 2013 release is now downloaded from DataverseNL
+  (doi:10.34894/XDTAUZ). Only the requested years are extracted from the
+  WIOT archive (HTTP range requests, so the 527 MB archive is not downloaded
+  in full), and downloads are verified against the published checksums. The
+  socio-economic accounts are saved as ``WIOD_SEA_July14.xlsx`` (#83).
+* ``parse_wiod`` finds WIOD tables with uppercase file names, as in the WIOD
+  2013 archive on Dataverse, and accepts the original file name
+  ``Socio_Economic_Accounts_July14.xlsx`` of the socio-economic accounts
+  (#83).
+* ``parse_oecd`` removes the statistical discrepancy column (``DISC``) of the
+  2016 OECD ICIO release from the final demand and the factor inputs, and
+  records the removed amounts in the meta data. It was stored as final demand
+  of a pseudo-region ``ALL``, which made ``aggregate`` fail. The total output
+  calculated from Z and Y now excludes the discrepancy.
+* Fix the Eora26 downloader writing the account e-mail and password to
+  ``download_log.json`` and to error messages (#31).
+* Fix ``download_eora26`` ignoring the ``prices`` parameter: purchaser price
+  tables (``prices="pp"`` or ``["bp", "pp"]``) are now downloaded, and
+  unknown price systems raise a ``ValueError`` (#185).
+* Fix the import and export accounts and ``calc_gross_trade`` when final
+  demand covers only some regions: ``set_dom_block`` added NaN columns for
+  the missing regions.
+* Fix ``Extension.calc_system`` never recalculating ``M`` from the
+  footprints ``D_cba`` when ``L`` is not available: ``M`` silently stayed
+  ``None``.
+* Fix ``convert`` renaming entries whose name contains another mapped name
+  (e.g. "Natural gas liquids" became "Fossil liquids" when "Natural gas" was
+  mapped to "Fossil"). Document that map entries are regular expressions, so
+  literal names with characters such as parentheses must be escaped with
+  ``re.escape`` (#171).
+* Fix ``convert`` also renaming index levels whose name only contains the
+  bridged name (e.g. ``stressor_compartment`` for ``stressor``), which
+  failed with "The name ... occurs multiple times".
+* Loading a file which is not a valid zip archive (e.g. an incomplete
+  download) now raises a clear ``ReadError`` instead of a
+  ``FileNotFoundError`` about ``file_parameters.json`` (#130).
+* Close the input files of the WIOD and EXIOBASE 2 parsers, and replace
+  deprecated pandas and docutils calls.
+
+Deprecated
+==========
+
+* Deprecate ``download_gloria``, which is disabled since 0.7.0 because the
+  GLORIA download interface has changed. It now emits a ``FutureWarning``
+  before raising ``NotImplementedError`` and will be removed in a future
+  release. Download GLORIA manually from
+  https://ielab.info/labs/ielab-gloria; ``parse_gloria`` is not affected
+  (#187).
+* Deprecate the Eora support: ``download_eora26`` and ``parse_eora26`` now
+  emit a ``FutureWarning`` and will be removed in a future release. Eora is
+  not an open database (Eora26 requires registration and the new Eora system a
+  paid subscription), so pymrio will not maintain Eora support or add support
+  for the new Eora system. We welcome contributions from anyone with access to
+  Eora who would like to maintain or extend it (#186). The Eora26 tutorial
+  notebook has been removed.
+
+Compatibility and behaviour changes
+===================================
 
 * Drop support for Python 3.9 (end of life); pymrio now requires Python 3.10
   or newer. Tests run on Python 3.10 to 3.15, and on the upcoming 3.16
@@ -12,94 +117,16 @@ Unreleased
   read with the calamine engine, which becomes the default in pandas 4 and
   also reads the legacy ``.xls`` files of the WIOD environmental accounts.
   pymrio now requires pandas >= 2.2.
-* Deprecate the Eora support: ``download_eora26`` and ``parse_eora26`` now
-  emit a ``FutureWarning`` and will be removed in a future release. Eora is
-  not an open database (Eora26 requires registration and the new Eora system a
-  paid subscription), so pymrio will not maintain Eora support or add support
-  for the new Eora system. We welcome contributions from anyone with access to
-  Eora who would like to maintain or extend it (#186). The Eora26 tutorial
-  notebook has been removed.
-* Deprecate ``download_gloria``, which is disabled since 0.7.0 because the
-  GLORIA download interface has changed. It now emits a ``FutureWarning``
-  before raising ``NotImplementedError`` and will be removed in a future
-  release. Download GLORIA manually from
-  https://ielab.info/labs/ielab-gloria; ``parse_gloria`` is not affected
-  (#187).
-* Add structural path analysis with ``calc_spa`` and ``IOSystem.calc_spa``.
-  ``SPAResult`` exposes ranked production paths, exact tier totals, and
-  per-consumer footprint and residual accounting. Signed inputs, bounded
-  traversal, and safe finite-depth pruning are supported. Add test-MRIO
-  examples, mathematical background, and independent numerical tests.
-* Fix ``download_exiobase3``, which found no files because Zenodo blocks
-  scraping of its record pages. Releases and files are now obtained from the
-  Zenodo REST API. The latest release is downloaded by default; pass
-  ``version`` (e.g. ``"3.9.6"``) or ``doi`` for a specific release. Downloads
-  are verified against the published checksums, and missing files or existing
-  files from another release raise a warning.
-  The current release, EXIOBASE 3.11.3 (doi:10.5281/zenodo.24117839,
-  1995 - 2024), is downloaded by default and parsed by ``parse_exiobase3``;
-  the EXIOBASE documentation refers to this release.
-* Add ``download_wiod2016`` and ``parse_wiod2016`` for the 2016 release of
-  WIOD (2000 - 2014, 43 countries and the rest of the world, 56 sectors) on
-  DataverseNL (doi:10.34894/PJ2M1C). The release has no environmental
-  extensions; the parser includes the value added and other factor inputs
-  and the employment data of the socio-economic accounts. As for the 2013
-  release, only the requested years are extracted from the archive of all
-  tables (#68).
-* Fix ``download_wiod2013``, which failed because www.wiod.org is offline.
-  The WIOD 2013 release is now downloaded from DataverseNL
-  (doi:10.34894/XDTAUZ). Only the requested years are extracted from the
-  WIOT archive (HTTP range requests, so the 527 MB archive is not downloaded
-  in full), and downloads are verified against the published checksums. The
-  ``satellite_urls`` parameter is replaced by ``satellites``, which selects
-  the extensions by name (e.g. ``["EU", "CO2"]``). The socio-economic
-  accounts are saved as ``WIOD_SEA_July14.xlsx``; ``parse_wiod`` also accepts
-  the original file name ``Socio_Economic_Accounts_July14.xlsx`` (#83).
+* The ``satellite_urls`` parameter of ``download_wiod2013`` is replaced by
+  ``satellites``, which selects the extensions by name (e.g.
+  ``["EU", "CO2"]``) (#83).
+
+Performance
+===========
+
 * Speed up the import account calculation (``D_imp``) and calculate the
   industry output per final demand once for all extensions; adds
-  ``calc_x_diag`` (#183, #184).
-* Fix ``convert`` renaming entries whose name contains another mapped name
-  (e.g. "Natural gas liquids" became "Fossil liquids" when "Natural gas" was
-  mapped to "Fossil"). Document that map entries are regular expressions, so
-  literal names with characters such as parentheses must be escaped with
-  ``re.escape`` (#171).
-* Fix the import and export accounts and ``calc_gross_trade`` when final
-  demand covers only some regions: ``set_dom_block`` added NaN columns for
-  the missing regions.
-* Fix the Eora26 downloader writing the account e-mail and password to
-  ``download_log.json`` and to error messages (#31).
-* Fix ``download_eora26`` ignoring the ``prices`` parameter: purchaser price
-  tables (``prices="pp"`` or ``["bp", "pp"]``) are now downloaded, and
-  unknown price systems raise a ``ValueError`` (#185).
-* Loading a file which is not a valid zip archive (e.g. an incomplete
-  download) now raises a clear ``ReadError`` instead of a
-  ``FileNotFoundError`` about ``file_parameters.json``. ``parse_exiobase3``
-  raises a ``ParserError`` for archives without pymrio file parameters, such
-  as the EXIOBASE supply-use tables (#130).
-* Fix ``parse_exiobase2`` ignoring a characterisation file passed as
-  ``charact``, and storing the impact units under a misspelled key
-  (``impact.unit`` was always empty).
-* Fix ``Extension.calc_system`` never recalculating ``M`` from the
-  footprints ``D_cba`` when ``L`` is not available: ``M`` silently stayed
-  ``None``.
-* Fix ``convert`` also renaming index levels whose name only contains the
-  bridged name (e.g. ``stressor_compartment`` for ``stressor``), which
-  failed with "The name ... occurs multiple times".
-* ``parse_wiod`` finds WIOD tables with uppercase file names, as in the WIOD
-  2013 archive on Dataverse (#83).
-* ``calc_accounts`` returns a named tuple, so the accounts can be accessed by
-  name (``result.D_cba``); unpacking the result still works (#80).
-* The year of the MRIO is stored in the metadata (``meta.year``) by
-  ``IOSystem(year=...)``, ``parse_oecd``, ``parse_wiod``, ``parse_gloria`` and
-  ``parse_exiobase3`` (from the ``IOT_<year>_<system>`` name). ``IOSystem``
-  also keeps the ``price`` argument (#18).
-* ``parse_oecd`` removes the statistical discrepancy column (``DISC``) of the
-  2016 OECD ICIO release from the final demand and the factor inputs, and
-  records the removed amounts in the meta data. It was stored as final demand
-  of a pseudo-region ``ALL``, which made ``aggregate`` fail. The total output
-  calculated from Z and Y now excludes the discrepancy.
-* Close the input files of the WIOD and EXIOBASE 2 parsers, and replace
-  deprecated pandas and docutils calls.
+  ``calc_x_diag`` (#183, #184) - Special thanks to @simonvanlierde
 
 *******************
 v0.7.0 - 20261019
