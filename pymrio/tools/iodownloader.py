@@ -1,5 +1,6 @@
 """Utility functions for automatic downloading of public MRIO databases."""
 
+import contextlib
 import getpass
 import hashlib
 import io
@@ -111,6 +112,23 @@ HEADERS = {
 }
 
 
+@contextlib.contextmanager
+def _temporary_download(storage_file):
+    """Provide a temporary file name which replaces storage_file on success.
+
+    On errors (e.g. interrupted downloads or checksum mismatches) the temporary
+    file is removed and storage_file is not changed. An incomplete file would be
+    skipped as already existing file when retrying the download.
+    """
+    tmp_file = os.fspath(storage_file) + ".part"
+    try:
+        yield tmp_file
+        os.replace(tmp_file, storage_file)
+    finally:
+        if os.path.exists(tmp_file):
+            os.remove(tmp_file)
+
+
 def _download_urls(
     url_list,
     storage_folder,
@@ -119,6 +137,7 @@ def _download_urls(
     access_cookie=None,
     headers=HEADERS,
     params=None,
+    md5_checksums=None,
 ):
     """Save url from url_list to storage_folder.
 
@@ -153,6 +172,9 @@ def _download_urls(
         url_list and thus never written to the download log or to
         error messages.
 
+    md5_checksums: dict, optional
+        Expected MD5 checksums by file name. A downloaded file with another
+        checksum is discarded and raises an OSError.
 
     Returns
     -------
@@ -181,9 +203,15 @@ def _download_urls(
             raise type(err)(f"{type(err).__name__} for {url}") from None
         if req.status_code != 200:
             raise requests.exceptions.HTTPError(f"HTTP Error {req.status_code} for {url}")
-        with open(storage_file, "wb") as lf:
-            for chunk in req.iter_content(1024 * 5):
-                lf.write(chunk)
+        with _temporary_download(storage_file) as tmp_file:
+            with open(tmp_file, "wb") as lf:
+                for chunk in req.iter_content(1024 * 5):
+                    lf.write(chunk)
+            checksum = (md5_checksums or {}).get(filename)
+            if checksum and _md5(tmp_file) != checksum:
+                downlog_handler._add_fileio(f"Checksum mismatch for downloaded file {filename}")
+                downlog_handler.save()
+                raise OSError(f"Checksum mismatch for downloaded file {filename}, please retry the download")
 
         downlog_handler._add_fileio(f"Downloaded {url} to {filename}")
         downlog_handler.save()
@@ -294,7 +322,7 @@ def download_oecd(storage_folder, version="v2023", years=None, overwrite_existin
         req = ssl_fix(OECD_CONFIG["datafiles"][version][yy], stream=True)
         storage_file = os.path.join(storage_folder, filename)
 
-        with open(storage_file, "wb") as lf:
+        with _temporary_download(storage_file) as tmp_file, open(tmp_file, "wb") as lf:
             for chunk in req.iter_content(1024 * 5):
                 lf.write(chunk)
 
@@ -338,6 +366,8 @@ class _HttpRangeReader(io.RawIOBase):
         if req.status_code != 206:
             raise requests.exceptions.HTTPError(f"HTTP Error {req.status_code} for range request to {url}")
         self.url = req.url
+        # The resolved url contains a temporary signature: errors report the original url.
+        self._source_url = url
         self.size = int(req.headers["Content-Range"].rsplit("/", 1)[1])
         self._headers = headers
         self._pos = 0
@@ -373,7 +403,7 @@ class _HttpRangeReader(io.RawIOBase):
         last = min(self._pos + len(buffer), self.size) - 1
         req = requests.get(self.url, headers={**self._headers, "Range": f"bytes={self._pos}-{last}"})
         if req.status_code != 206:
-            raise requests.exceptions.HTTPError(f"HTTP Error {req.status_code} for range request to {self.url}")
+            raise requests.exceptions.HTTPError(f"HTTP Error {req.status_code} for range request to {self._source_url}")
         data = req.content
         buffer[: len(data)] = data
         self._pos += len(data)
@@ -399,19 +429,14 @@ def _download_remote_zip_member(url, member, storage_file):
     zipfile checks the CRC-32 checksum of the member. The member is written
     to a temporary file first, so no incomplete file is left on errors.
     """
-    tmp_file = storage_file + ".part"
-    try:
-        with (
-            io.BufferedReader(_HttpRangeReader(url), buffer_size=_RANGE_BUFFER_SIZE) as remote,
-            zipfile.ZipFile(remote) as zf,
-            zf.open(member) as source,
-            open(tmp_file, "wb") as target,
-        ):
-            shutil.copyfileobj(source, target, 1024 * 1024)
-        os.replace(tmp_file, storage_file)
-    finally:
-        if os.path.exists(tmp_file):
-            os.remove(tmp_file)
+    with (
+        _temporary_download(storage_file) as tmp_file,
+        io.BufferedReader(_HttpRangeReader(url), buffer_size=_RANGE_BUFFER_SIZE) as remote,
+        zipfile.ZipFile(remote) as zf,
+        zf.open(member) as source,
+        open(tmp_file, "wb") as target,
+    ):
+        shutil.copyfileobj(source, target, 1024 * 1024)
 
 
 def _sha1(filename):
@@ -683,21 +708,16 @@ def _download_dataverse_file(url, datafile, storage_file):
     The file is written to a temporary file first, so no incomplete or
     corrupted file is left on errors.
     """
-    tmp_file = storage_file + ".part"
     req = requests.get(url, stream=True, headers=HEADERS)
     if req.status_code != 200:
         raise requests.exceptions.HTTPError(f"HTTP Error {req.status_code} for {url}")
-    try:
+    with _temporary_download(storage_file) as tmp_file:
         with open(tmp_file, "wb") as target:
             for chunk in req.iter_content(1024 * 1024):
                 target.write(chunk)
         checksum = datafile.get("checksum", {})
         if checksum.get("type") == "SHA-1" and _sha1(tmp_file) != checksum["value"]:
             raise OSError(f"Checksum mismatch for downloaded file {datafile['filename']}, please retry the download")
-        os.replace(tmp_file, storage_file)
-    finally:
-        if os.path.exists(tmp_file):
-            os.remove(tmp_file)
 
 
 def download_eora26(storage_folder, email, password, years=None, prices="bp", overwrite_existing=False):
@@ -1008,6 +1028,11 @@ def download_exiobase3(
             continue
         requested_files.append(filename)
 
+    md5_checksums = {
+        filename: available_files[filename]["checksum"].removeprefix("md5:")
+        for filename in requested_files
+        if available_files[filename].get("checksum", "").startswith("md5:")
+    }
     existing = set() if overwrite_existing else set(os.listdir(storage_folder))
     downlog = _download_urls(
         url_list=[
@@ -1016,24 +1041,17 @@ def download_exiobase3(
         storage_folder=storage_folder,
         overwrite_existing=overwrite_existing,
         downlog_handler=downlog,
+        md5_checksums=md5_checksums,
     )
 
-    for filename in requested_files:
-        checksum = available_files[filename].get("checksum", "")
-        if not checksum.startswith("md5:"):
-            continue
-        if _md5(os.path.join(storage_folder, filename)) == checksum[4:]:
-            continue
-        if filename in existing:
+    # new files are verified during the download
+    for filename, checksum in md5_checksums.items():
+        if filename in existing and _md5(os.path.join(storage_folder, filename)) != checksum:
             message = (
                 f"Existing file {filename} differs from release {release}; use overwrite_existing=True to replace it"
             )
             downlog._add_fileio(message)
             warnings.warn(message, stacklevel=2)
-        else:
-            downlog._add_fileio(f"Checksum mismatch for downloaded file {filename}")
-            downlog.save()
-            raise OSError(f"Checksum mismatch for downloaded file {filename}, please retry the download")
 
     downlog.save()
     return downlog

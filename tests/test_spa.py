@@ -166,6 +166,22 @@ def test_cutoff_boundary_is_inclusive_and_ties_are_stable():
     np.testing.assert_allclose(result.totals.reported, [2, 0])
 
 
+def test_pruning_tolerates_rounding_at_the_cutoff():
+    """A path at the cutoff is kept if the pruning bound is rounded below it."""
+    A = pd.DataFrame([[0, 0], [0.1, 0]])
+    result = pymrio.calc_spa(A, [0, 0.7], [0.1, 0], max_depth=1, cutoff=0.007)
+    assert list(result.paths.path) == [(0, 1)]
+
+    rng = np.random.default_rng(1)
+    for _ in range(50):
+        A = pd.DataFrame(rng.uniform(0, 0.3, (3, 3)))
+        S, Y = rng.uniform(0, 1, 3), rng.uniform(0, 1, 3)
+        paths = pymrio.calc_spa(A, S, Y, max_depth=3, top_n=None).paths
+        for cutoff in paths.contribution:
+            pruned = pymrio.calc_spa(A, S, Y, max_depth=3, top_n=None, cutoff=cutoff).paths
+            assert len(pruned) == (paths.contribution >= cutoff).sum()
+
+
 @pytest.mark.parametrize("zero", ["S", "Y", "cutoff"])
 def test_empty_paths_keep_complete_accounting(small_system, zero):
     """No retained paths still yields defined columns, tiers, and residuals."""

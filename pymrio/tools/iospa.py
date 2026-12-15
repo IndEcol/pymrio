@@ -142,6 +142,13 @@ def _tier_totals(A, S, Y, max_depth):
             # justify discarding a branch. No inverse of abs(A) is needed.
             with np.errstate(over="ignore", invalid="ignore"):
                 bounds.append(np.abs(S) + abs_A.T @ bounds[-1])
+    # The bounds and the path contributions multiply the same factors in a
+    # different order. Without a margin for the rounding errors, a path exactly
+    # at the cutoff could be pruned. The margin only leads to a few additional
+    # visits, the contributions are compared with the exact cutoff.
+    margin = 1 + 4 * (max_depth + 2) * (len(A) + 2) * np.finfo(float).eps
+    with np.errstate(over="ignore", invalid="ignore"):
+        bounds = [bound * margin for bound in bounds]
     tiers = np.asarray(tiers)
     if not np.isfinite(total).all() or not np.isfinite(tiers).all():
         raise ValueError("SPA footprint or tier calculation overflowed")

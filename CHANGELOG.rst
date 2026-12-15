@@ -65,6 +65,9 @@ Bugfixes
   records the removed amounts in the meta data. It was stored as final demand
   of a pseudo-region ``ALL``, which made ``aggregate`` fail. The total output
   calculated from Z and Y now excludes the discrepancy.
+* Interrupted or corrupted downloads no longer leave incomplete files in the
+  storage folder, which were skipped as already existing files when retrying
+  the download.
 * Fix the Eora26 downloader writing the account e-mail and password to
   ``download_log.json`` and to error messages (#31).
 * Fix ``download_eora26`` ignoring the ``prices`` parameter: purchaser price

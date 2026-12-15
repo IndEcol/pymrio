@@ -1746,8 +1746,7 @@ def _get_wiod2016_sea_extension(root_path, year, sector_codes):
     )
 
     # the rest of the world is not covered by the SEA - set to 0 without warning
-    covered = F_sea.columns.get_level_values(0).isin(df_sea["country"].unique())
-    missing = F_sea.loc[:, covered].isna()
+    missing = F_sea.loc[:, F_sea.columns.get_level_values(0) != "ROW"].isna()
     if missing.to_numpy().any():
         missing_data = missing.T.groupby(level=0).any()
         missing_list = [

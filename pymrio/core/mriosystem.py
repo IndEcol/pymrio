@@ -2410,8 +2410,8 @@ class IOSystem(_BaseSystem):
         """
         ext_list = list(self.get_extensions(data=False, instance_names=True))
         extensions = extensions or ext_list
-        if isinstance(extensions, str):
-            extensions = [extensions]
+        # get_extensions returns a generator, but the names are needed twice
+        extensions = [extensions] if isinstance(extensions, str) else list(extensions)
 
         accounts = ("D_cba", "D_pba", "D_imp", "D_exp")
         x_diag = None

@@ -191,6 +191,35 @@ def test_download_exiobase3_checksums(tmp_path, zenodo):
     zenodo.files["2"]["IOT_2022_ixi.zip"] = b"corrupt"
     with pytest.raises(OSError, match="Checksum mismatch"):
         iodownloader.download_exiobase3(tmp_path, years=2022, system="ixi", overwrite_existing=True)
+    # the existing file is kept
+    assert (tmp_path / "IOT_2022_ixi.zip").read_bytes() == b"old 2022 ixi"
+
+
+def test_download_exiobase3_retry_after_corrupt_download(tmp_path, zenodo):
+    """A corrupt download leaves no file behind, so the retry downloads it again."""
+    content = zenodo.files["2"]["IOT_2022_ixi.zip"]
+    zenodo.files["2"]["IOT_2022_ixi.zip"] = b"corrupt"
+    with pytest.raises(OSError, match="Checksum mismatch"):
+        iodownloader.download_exiobase3(tmp_path, years=2022, system="ixi")
+    assert os.listdir(tmp_path) == ["download_log.json"]
+
+    zenodo.files["2"]["IOT_2022_ixi.zip"] = content
+    iodownloader.download_exiobase3(tmp_path, years=2022, system="ixi")
+    assert (tmp_path / "IOT_2022_ixi.zip").read_bytes() == content
+
+
+def test_interrupted_download_leaves_no_file(tmp_path, monkeypatch):
+    """A connection lost during the download does not leave an incomplete file."""
+
+    class _Interrupted(_FakeResponse):
+        def iter_content(self, chunk_size):
+            yield b"first chunk"
+            raise requests.exceptions.ConnectionError("connection lost")
+
+    monkeypatch.setattr(iodownloader.requests, "get", lambda url, **kwargs: _Interrupted())
+    with pytest.raises(requests.exceptions.ConnectionError):
+        iodownloader.download_oecd(tmp_path, version="v2021", years=[2010])
+    assert {ff.name for ff in tmp_path.iterdir()} <= {"download_log.json"}
 
 
 def test_download_gloria_deprecated(tmp_path):
@@ -551,3 +580,15 @@ def test_http_range_reader_requires_range_support(monkeypatch):
     monkeypatch.setattr(iodownloader.requests, "get", lambda url, **kwargs: _FakeResponse(b"full content"))
     with pytest.raises(requests.exceptions.HTTPError, match="range request"):
         iodownloader._HttpRangeReader("https://example.org/archive.zip")
+
+
+def test_http_range_reader_error_without_signature(monkeypatch, dataverse):
+    """Errors do not contain the signed url of the object store."""
+    url = f"{dataverse.api}/access/datafile/{dataverse.ids['WIOTS_in_EXCEL.zip']}"
+    reader = iodownloader._HttpRangeReader(url)
+    reader.url += "?X-Amz-Signature=secret"
+    monkeypatch.setattr(iodownloader.requests, "get", lambda url, **kwargs: _FakeResponse(b"expired"))
+    with pytest.raises(requests.exceptions.HTTPError, match="range request") as error:
+        reader.read(10)
+    assert "secret" not in str(error.value)
+    assert url in str(error.value)

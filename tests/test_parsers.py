@@ -394,6 +394,13 @@ def test_parse_wiod2016_sea(tmp_path):
         ww_sea = pymrio.parse_wiod2016(tmp_path, year=2014)
     assert list(ww_sea.get_extensions()) == ["factor_inputs", "SEA"]
 
+    # countries without any data in the SEA are reported as well, except ROW
+    sea_file = tmp_path / "SEA" / "Socio_Economic_Accounts.xlsx"
+    sea = pd.read_excel(sea_file, sheet_name="DATA", engine="calamine")
+    sea[sea.country != "DEU"].to_excel(sea_file, sheet_name="DATA", index=False)
+    with pytest.warns(pymrio.ParserWarning, match=r"CHN \(EMPE, H_EMPE\), DEU \(EMP, EMPE, H_EMPE\) - set to 0"):
+        pymrio.parse_wiod2016(tmp_path, year=2014)
+
     (tmp_path / "WIOT2014_Nov16_ROW.xlsx").rename(tmp_path / "WIOT2012_Nov16_ROW.xlsx")
     with pytest.warns(pymrio.ParserWarning, match="does not include data for the year 2012"):
         ww_2012 = pymrio.parse_wiod2016(tmp_path, year=2012)

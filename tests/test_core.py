@@ -1348,6 +1348,15 @@ def test_calc_system_recalc_M_from_D_cba(fix_testmrio):
     pdt.assert_frame_equal(tt.emissions.M, M_ref)
 
 
+def test_calc_extensions_accepts_generator():
+    """All extensions passed as generator (as returned by get_extensions) are calculated."""
+    io = pymrio.load_test().calc_system()
+    io.calc_extensions(extensions=io.get_extensions())
+    expected = pymrio.load_test().calc_all()
+    for ext in expected.get_extensions():
+        pdt.assert_frame_equal(getattr(io, ext).D_cba, getattr(expected, ext).D_cba)
+
+
 def test_iosystem_year_price_in_meta():
     """Year and price passed to IOSystem are stored in the metadata (GH #18)."""
     io = pymrio.IOSystem(year=2011, price="current")
