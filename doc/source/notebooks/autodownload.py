@@ -52,6 +52,8 @@ print(exio_downloadlog)
 
 # By default, download_exiobase3 fetches the latest version of EXIOBASE 3
 # available at the [EXIOBASE 3 Zenodo repository](https://doi.org/10.5281/zenodo.3583070).
+# Currently, this is version 3.11.3 ([doi:10.5281/zenodo.24117839](https://doi.org/10.5281/zenodo.24117839)),
+# which covers the years 1995 - 2024.
 # The download log records which release was downloaded (version number and DOI).
 # To download one of the previous versions, pass the version number:
 
@@ -80,7 +82,7 @@ exio_downlog_37 = pymrio.download_exiobase3(
 # An unknown version number raises an error which lists all available versions.
 #
 # We recommend to specify the version (or DOI) even when using the latest
-# version of EXIOBASE. In that way the used version is documented in the code
+# version of EXIOBASE (e.g. ```version="3.11.3"```). In that way the used version is documented in the code
 # and can be reproduced when a newer EXIOBASE version becomes available.
 #
 # The downloaded files are verified against the checksums published on

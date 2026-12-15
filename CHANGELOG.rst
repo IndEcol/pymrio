@@ -36,6 +36,9 @@ Unreleased
   ``version`` (e.g. ``"3.9.6"``) or ``doi`` for a specific release. Downloads
   are verified against the published checksums, and missing files or existing
   files from another release raise a warning.
+  The current release, EXIOBASE 3.11.3 (doi:10.5281/zenodo.24117839,
+  1995 - 2024), is downloaded by default and parsed by ``parse_exiobase3``;
+  the EXIOBASE documentation refers to this release.
 * Add ``download_wiod2016`` and ``parse_wiod2016`` for the 2016 release of
   WIOD (2000 - 2014, 43 countries and the rest of the world, 56 sectors) on
   DataverseNL (doi:10.34894/PJ2M1C). The release has no environmental

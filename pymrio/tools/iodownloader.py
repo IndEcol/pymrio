@@ -931,7 +931,7 @@ def download_exiobase3(
     (https://doi.org/10.5281/zenodo.3583070).
     By default, this function downloads the latest
     available version. To download a previous release,
-    pass either its version number (e.g. '3.9.6') or its
+    pass either its version number (e.g. '3.11.2') or its
     Zenodo DOI. An unknown version raises an error listing
     all available versions.
 
@@ -962,12 +962,12 @@ def download_exiobase3(
 
     doi: string, optional.
         Zenodo DOI of a specific EXIOBASE 3 release, e.g.
-        '10.5281/zenodo.15689391' for version 3.9.6. The concept DOI
+        '10.5281/zenodo.24117839' for version 3.11.3. The concept DOI
         '10.5281/zenodo.3583070' resolves to the latest release.
         Cannot be combined with 'version'.
 
     version: string, optional.
-        EXIOBASE 3 version number, e.g. '3.9.6' or '3.8.2'.
+        EXIOBASE 3 version number, e.g. '3.11.3' or '3.9.6'.
         Cannot be combined with 'doi'.
 
     Returns
