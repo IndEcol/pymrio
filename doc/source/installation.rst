@@ -30,6 +30,23 @@ ahead of the official releases. To install directly from the master branch use:
 
     pip install git+https://github.com/IndEcol/pymrio@master
 
-    
+Cloud storage
+=============
+
+To save and load MRIO systems in the cloud, install the extra for the
+storage backend you use:
+
+.. code:: bash
+
+    # Amazon S3 (s3fs)
+    pip install "pymrio[s3]"
+
+    # Google Cloud Storage (gcsfs)
+    pip install "pymrio[gcs]"
+
+    # Azure Blob Storage (adlfs)
+    pip install "pymrio[azure]"
+
+For examples see :doc:`notebooks/load_save_export`.
 
 

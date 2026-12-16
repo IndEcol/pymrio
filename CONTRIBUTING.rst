@@ -63,6 +63,24 @@ changes don't break existing functionality:
    # Or run the full test suite with code coverage
    poe fulltest
 
+The storage tests save the test MRIO and read it back using local emulators.
+You do not need a cloud account. The S3 test uses Moto and runs without
+Docker. For Azure Blob Storage and Google Cloud Storage (GCS), start Docker
+before running the tests. Testcontainers starts and stops Azurite and
+``fake-gcs-server`` automatically. If the Docker daemon is not reachable,
+pytest skips these two tests.
+
+After running ``uv sync --all-extras``, you can run the storage tests
+separately with:
+
+.. code-block:: bash
+
+   # In-memory filesystem, S3, Azure and GCS (show reasons for skipped tests)
+   uv run pytest -rs tests/test_integration.py -k "fsspec or s3_fileio or azure_fileio or gcs_fileio"
+
+   # Only the Azure and GCS tests
+   uv run pytest -rs tests/test_integration.py -m docker
+
 Before submitting a pull request, please ensure your code is formatted and
 passes all linter checks. You can use the following commands:
 

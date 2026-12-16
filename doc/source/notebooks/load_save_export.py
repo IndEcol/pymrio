@@ -5,7 +5,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.19.6
+#       jupytext_version: 1.19.8
 #   kernelspec:
 #     display_name: Python 3 (ipykernel)
 #     language: python
@@ -95,6 +95,107 @@ io_read_parquet = pymrio.load_all(save_folder_parquet)
 
 # %% [markdown]
 # Both binary formats preserve the stored numerical precision without formatting values as text. They can also reduce storage space for large MRIO systems. Use `save_all` to include every extension, or `save` to store only the core or an individual extension. Already saved folders can be archived in the same way regardless of their table format.
+
+# %% [markdown]
+# ## Saving and loading data in the cloud
+
+# %% [markdown]
+# Instead of a local folder, you can pass a URL to `save_all` and `load_all`. Pymrio uses `fsspec` to select the storage backend from the URL. Install the corresponding extra (see [Installation](../installation.rst)) and configure access to your bucket or container first.
+#
+# Before running the following cells, replace the example paths and account names with your own and configure your credentials. If you are using local files only, skip to the next section on archiving.
+#
+# For example, to save the test system including all extensions to Amazon S3 and read it back, use:
+
+# %% tags=["skip-execution"]
+path = "s3://my-bucket/test_mrio"
+io.save_all(path)
+io_read = pymrio.load_all(path)
+
+# %% [markdown]
+# For private buckets and containers, you need permission to read or write the data. We recommend using the provider's default credentials so you do not have to store keys in your code or notebook. You can also pass settings to each backend with `storage_options`.
+#
+# You can also use `save` and `pymrio.load` for the core system or a single extension. To read an existing zip archive, pass its URL, e.g. `pymrio.load_all("s3://my-bucket/test_mrio.zip")`.
+
+# %% [markdown]
+# ### S3 credentials and S3-compatible storage
+#
+# For S3, we recommend using the standard AWS credentials file:
+#
+# - Linux and macOS: `~/.aws/credentials`
+# - Windows: `%USERPROFILE%\.aws\credentials`
+#
+# For example, if you store your credentials under `[brage]`, select that profile with `storage_options={"profile": "brage"}`. See the [s3fs documentation](https://s3fs.readthedocs.io/en/latest/#credentials) for details.
+#
+# Alternatively, you can pass credentials directly in `storage_options`. The following example reads the keys from environment variables to keep them out of the notebook:
+
+# %% tags=["skip-execution"]
+import os
+
+options = {
+    "key": os.environ["AWS_ACCESS_KEY_ID"],
+    "secret": os.environ["AWS_SECRET_ACCESS_KEY"],
+}
+io_read = pymrio.load_all("s3://my-bucket/test_mrio", storage_options=options)
+
+# %% [markdown]
+# For temporary credentials, add `"token": os.environ["AWS_SESSION_TOKEN"]` to `options`.
+#
+# ### Using Brage at NTNU
+#
+# For example, to load the core system from Brage, NTNU's S3-compatible storage service, use the following checksum settings. Replace `my-bucket` with the name of your bucket. This example uses the `brage` profile. If you have not configured the Brage endpoint in your AWS configuration, add `"endpoint_url": "<Brage endpoint URL>"` alongside `"profile"` in `opts`.
+
+# %% tags=["skip-execution"]
+import pymrio
+
+opts = {
+    "profile": "brage",
+    "config_kwargs": {
+        "request_checksum_calculation": "when_required",
+        "response_checksum_validation": "when_required",
+    }
+}
+io_read = pymrio.load("s3://my-bucket", storage_options=opts)
+
+# %% [markdown]
+# ### Google Cloud Storage credentials
+#
+# For Google Cloud Storage, `gcsfs` looks for Application Default Credentials. To set these up locally, run `gcloud auth application-default login` in a terminal. You can then use `pymrio.load_all("gs://my-bucket/test_mrio")` without passing credentials.
+#
+# Alternatively, if you have a service account key file, pass its path as `token` (see the [gcsfs documentation](https://gcsfs.readthedocs.io/en/latest/#credentials)):
+
+# %% tags=["skip-execution"]
+key_file = "/path/to/service-account.json"  # Linux and macOS
+# On Windows, use instead:
+# key_file = r"C:\path\to\service-account.json"
+
+options = {
+    "project": "my-project",
+    "token": key_file,
+}
+io_read = pymrio.load_all("gs://my-bucket/test_mrio", storage_options=options)
+
+# %% [markdown]
+# ### Azure Blob Storage credentials
+#
+# For Azure Blob Storage, `adlfs` uses `DefaultAzureCredential` if you do not supply credentials. For example, after signing in with `az login` in a terminal, you can specify just the storage account name:
+
+# %% tags=["skip-execution"]
+path = "az://my-container/test_mrio"
+options = {"account_name": "myaccount"}
+io.save_all(path, storage_options=options)
+io_read = pymrio.load_all(path, storage_options=options)
+
+# %% [markdown]
+# Alternatively, you can read the account key from an environment variable (see the [adlfs documentation](https://github.com/fsspec/adlfs#setting-credentials)):
+
+# %% tags=["skip-execution"]
+import os
+
+options = {
+    "account_name": "myaccount",
+    "account_key": os.environ["AZURE_STORAGE_ACCOUNT_KEY"],
+}
+io_read = pymrio.load_all("az://my-container/test_mrio", storage_options=options)
 
 # %% [markdown]
 # ## Archiving MRIOs databases

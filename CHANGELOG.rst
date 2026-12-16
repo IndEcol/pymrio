@@ -113,6 +113,9 @@ Deprecated
 Compatibility and behaviour changes
 ===================================
 
+* Save and load MRIO systems and extensions on Amazon S3, Google Cloud
+  Storage and Azure Blob Storage using ``fsspec``. Pass backend-specific
+  settings with ``storage_options``.
 * Drop support for Python 3.9 (end of life); pymrio now requires Python 3.10
   or newer. Tests run on Python 3.10 to 3.15, and on the upcoming 3.16
   release as a non-blocking check.
