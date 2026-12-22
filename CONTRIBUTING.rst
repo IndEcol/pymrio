@@ -26,6 +26,7 @@ Working on the documentation
 Any contribution to the description of pymrio is of huge value, in particular I very much appreciate tutorials which show how you can use pymrio in actual research.
 
 The pymrio documentation combines reStructuredText_ and Jupyter_ notebooks.
+Building it locally requires Python 3.13 or newer and Pandoc.
 The Sphinx Documentation has an excellent introduction to reStructuredText_. Review the Sphinx docs to perform more complex changes to the documentation as well.
 
 .. _reStructuredText: http://www.sphinx-doc.org/en/stable/rest.html

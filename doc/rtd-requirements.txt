@@ -1,6 +1,6 @@
-docutils < 0.18
-sphinx >= 1.6.4
-sphinx_rtd_theme >= 0.2.4
+docutils >= 0.23.1
+sphinx >= 9.2
+sphinx_rtd_theme >= 3.1.1
 ipykernel
 nbsphinx
 pymrio

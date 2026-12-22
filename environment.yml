@@ -5,7 +5,7 @@ channels:
   - defaults
 dependencies: 
   # core
-  - python >= 3.10
+  - python >= 3.13
   - pandas >= 2.2
   - numpy
   - pyarrow >= 11
@@ -13,7 +13,7 @@ dependencies:
   - python-calamine >= 0.1.7
   - openpyxl
   # - openpyxl >= 3.0.6, < 3.1.1
-  - docutils >= 0.14
+  - docutils >= 0.23.1
   - matplotlib
   # testing and developing
   - pdbpp
@@ -28,9 +28,12 @@ dependencies:
   - jupytext
   - coveralls
   - pynvim
-  - sphinx >= 1.6.4
-  - sphinx_rtd_theme >= 0.2.4
   - ipykernel
-  - nbsphinx
   - more-itertools
   - faker
+  - pip
+  # The Conda Sphinx packages currently require older versions of Docutils.
+  - pip:
+      - sphinx >= 9.2
+      - sphinx_rtd_theme >= 3.1.1
+      - nbsphinx

@@ -44,7 +44,7 @@ dependencies = [
     "requests >= 2.18",
     "python-calamine >= 0.1.7",
     "openpyxl >= 3.1.5",
-    "docutils >= 0.14",
+    "docutils >= 0.23.1",
     "faker >= 18.4.0",
 
 ]
@@ -58,11 +58,11 @@ dev = [
   "jupyterlab >= 4",
   "jupytext",
   "pynvim",
-  "sphinx >= 1.6.4",
-  "sphinx_rtd_theme >= 0.2.4",
+  "sphinx >= 9.2; python_version >= '3.13'",
+  "sphinx_rtd_theme >= 3.1.1; python_version >= '3.13'",
   "ipykernel",
   "debugpy",
-  "nbsphinx",
+  "nbsphinx; python_version >= '3.13'",
   "more-itertools",
   "poethepoet",
 ]
@@ -192,7 +192,7 @@ help = "Fast testing"
 cmd  = "pytest -n auto"
 
 [tool.poe.tasks.doc]
-help = "Build docs"
+help = "Build docs (Python 3.13 or newer)"
 shell  = """
 make -C ./doc clean
 make -C ./doc html

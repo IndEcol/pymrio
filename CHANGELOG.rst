@@ -2,6 +2,17 @@
 Changelog
 #########
 
+**********
+Unreleased
+**********
+
+Security
+========
+
+* Require Docutils 0.23.1 or newer to fix TeX injection in its LaTeX writer
+  (CVE-2026-144963, #188). Documentation builds now use Python 3.13 or newer
+  with a compatible Sphinx release.
+
 *******************
 v0.8.0 - 20261215
 *******************
