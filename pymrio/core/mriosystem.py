@@ -30,6 +30,7 @@ from pymrio.core.constants import (
     STORAGE_FORMAT,
 )
 from pymrio.tools.iomath import (
+    _align_axis,
     calc_A,
     calc_accounts,
     calc_B,
@@ -62,6 +63,14 @@ def _aggregate_Y(Y):
         return Y.T.groupby(level="region", sort=False).sum().T
     except (AssertionError, KeyError):
         return Y.T.groupby(level=0, sort=False).sum().T
+
+
+def _reorder_axis(df, labels, axis):
+    """Align an axis to labels, or return df unchanged if the entries differ."""
+    current = df.axes[axis]
+    if current.nlevels == labels.nlevels and current.is_unique and set(current) == set(labels):
+        return _align_axis(df, labels.set_names(current.names), axis=axis)
+    return df
 
 
 # Constants for column name validation
@@ -3130,6 +3139,20 @@ class IOSystem(_BaseSystem):
         conc = np.kron(region_conc, sector_conc)
         conc_y = np.kron(region_conc, np.eye(len(self.get_Y_categories())))
 
+        # The concordance matrices are applied by position, in the order of the
+        # rows/columns of Z. Tables can come in another order, e.g. the final
+        # demand of the OECD tables, which keeps the country order of the source.
+        orig_regions = list(self.get_regions())
+        orig_reg_sec = pd.MultiIndex.from_product([orig_regions, self.get_sectors()])
+        orig_reg_Ycat = pd.MultiIndex.from_product([orig_regions, self.get_Y_categories()])
+
+        self.Z = _reorder_axis(_reorder_axis(self.Z, orig_reg_sec, axis=0), orig_reg_sec, axis=1)
+        self.Y = _reorder_axis(_reorder_axis(self.Y, orig_reg_sec, axis=0), orig_reg_Ycat, axis=1)
+        if self.x is not None:
+            self.x = _reorder_axis(self.x, orig_reg_sec, axis=0)
+        if self.population is not None:
+            self.population = _reorder_axis(self.population, pd.Index(orig_regions), axis=1)
+
         # Aggregate
         self.meta._add_modify("Aggregate final demand y")
         self.Y = pd.DataFrame(
@@ -3187,6 +3210,10 @@ class IOSystem(_BaseSystem):
                 strict=False,
             ):
                 # Without unit - this is reset aftwards if necessary
+                for ax in (0, 1):
+                    is_final_demand = ik_df.axes[ax].names == ["region", "category"]
+                    ik_df = _reorder_axis(ik_df, orig_reg_Ycat if is_final_demand else orig_reg_sec, axis=ax)
+
                 if ik_df.index.names == ["region", "sector"] == ik_df.columns.names:
                     # Full disaggregated extensions - aggregate both axis
                     # (this is the case if the extions shows the flows from
