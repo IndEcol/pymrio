@@ -213,3 +213,27 @@ def test_underdefined_agg():
     io.reset_all_to_coefficients()
     with pytest.raises(pymrio.core.mriosystem.AggregationError):
         io.aggregate(region_agg="global", sector_agg="total")
+
+
+def test_aggregation_aligns_labels():
+    """Tables in another region/sector order than Z are aggregated by label."""
+    reg_agg = ["a", "a", "b", "c", "b", "c"]
+    sec_agg = ["x", "y", "y", "y", "y", "z", "z", "z"]
+
+    expected = pymrio.load_test()
+    shuffled = pymrio.load_test()
+    shuffled.Y = shuffled.Y.sort_index(axis=1, level="category").iloc[::-1]
+    shuffled.population = shuffled.population.iloc[:, ::-1]
+    for ext in shuffled.get_extensions(data=True):
+        ext.F = ext.F.iloc[:, ::-1]
+    shuffled.emissions.F_Y = shuffled.emissions.F_Y.sort_index(axis=1, level="category")
+
+    for io in (expected, shuffled):
+        io.aggregate(region_agg=reg_agg, sector_agg=sec_agg).calc_all()
+
+    # the category order follows the final demand table
+    pdt.assert_frame_equal(shuffled.Y, expected.Y, check_like=True)
+    pdt.assert_frame_equal(shuffled.population, expected.population)
+    pdt.assert_frame_equal(shuffled.emissions.F, expected.emissions.F)
+    pdt.assert_frame_equal(shuffled.emissions.F_Y, expected.emissions.F_Y, check_like=True)
+    pdt.assert_frame_equal(shuffled.emissions.D_cba_reg, expected.emissions.D_cba_reg)

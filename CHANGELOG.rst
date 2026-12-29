@@ -6,6 +6,15 @@ Changelog
 Unreleased
 **********
 
+Bugfixes
+========
+
+* Fix ``aggregate`` assigning the final demand (``Y``, ``F_Y``) to the wrong
+  regions when its regions are in another order than in ``Z``. This affected
+  all OECD ICIO tables: ``parse_oecd`` sorts the regions of ``Z`` but keeps the
+  file order for the final demand. All tables are now aligned by their labels
+  before the aggregation.
+
 Security
 ========
 

@@ -457,6 +457,26 @@ def test_oecd_2016_discrepancy_removed():
     assert agg.factor_inputs.D_cba.to_numpy().sum() == pytest.approx(oecd.factor_inputs.D_cba.to_numpy().sum())
 
 
+@pytest.mark.parametrize("oecd_file", ["ICIO2016_2003.csv", "ICIO2018_2010.CSV"])
+def test_oecd_aggregate_final_demand_by_region(oecd_file):
+    """Aggregation keeps the final demand and footprints of each region.
+
+    The regions of Z are sorted, those of the final demand are in file order.
+    """
+    oecd = pymrio.parse_oecd(os.path.join(testpath, "mock_mrios", "oecd_mock", oecd_file))
+    assert list(oecd.get_regions()) != list(oecd.Y.columns.get_level_values("region").unique())
+
+    agg = oecd.aggregate(sector_agg="total", inplace=False)
+    for full, total in ((oecd.Y, agg.Y), (oecd.factor_inputs.F_Y, agg.factor_inputs.F_Y)):
+        pdt.assert_series_equal(total.sum(), full.sum()[total.columns])
+
+    oecd.calc_all()
+    agg_post = oecd.aggregate(sector_agg="total", inplace=False)
+    pdt.assert_frame_equal(
+        agg_post.factor_inputs.D_cba_reg, oecd.factor_inputs.D_cba_reg[agg_post.get_regions()], check_names=False
+    )
+
+
 def test_oecd_2016():
     """Test parsing OECD2016."""
     oecd_mockpath = os.path.join(testpath, "mock_mrios", "oecd_mock")
